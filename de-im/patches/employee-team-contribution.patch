@@ -1,0 +1,30 @@
+--- a/server/src/agents/cli.ts
++++ b/server/src/agents/cli.ts
+@@ -2143,6 +2143,9 @@
+     // baseline === 0 (never read / Redis TTL expired / Redis down) fails OPEN,
+     // as before — the wake brief re-establishes the cursor at turn start.
+     const baseline = await getSeen(me, convoId)
+-    if (baseline > 0) {
++    // DE v2 reads its own authenticated event cursor, not the CLI/Redis cursor.
++    // For this route only the transaction below verifies the original row, both
++    // revisions and the sole permitted sibling transition. Peer dup gates remain.
++    if (baseline > 0 && !de) {
+       const { rows: newer } = await pool.query<{
+         sequence: number; author_id: string; author_name: string | null; body: string
+@@ -2446,10 +2449,14 @@
+         JOIN conversation_members cm ON cm.company_id=m.company_id AND cm.conversation_id=m.conversation_id AND cm.participant_id=m.author_id
+         WHERE m.company_id=$1 AND m.conversation_id=$2 AND m.id=$3 AND m.sequence=$4 AND p.kind='human' AND p.departed_at IS NULL
+           AND m.kind='text' AND m.tool IS NULL AND m.attachment IS NULL AND m.poll IS NULL AND m.quoted_message_id IS NULL AND m.delivery_recipient_id IS NULL
+-          AND COALESCE(m.attachments,'[]'::jsonb)='[]'::jsonb AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.company_id=m.company_id AND n.conversation_id=m.conversation_id AND n.sequence>m.sequence) FOR SHARE OF m,p,cm`,[companyId,convoId,resolvedQuotedId,de.sequence])
++          AND COALESCE(m.attachments,'[]'::jsonb)='[]'::jsonb FOR SHARE OF m,p,cm`,[companyId,convoId,resolvedQuotedId,de.sequence])
+       if (root.rowCount!==1) { await txClient.query('ROLLBACK'); return err('DE_GROUP_CHANGED',2) }
++      const proof=await txClient.query('SELECT de_team_compatible($1,$2,$3,$4::integer,$5,$6,$7,$8) AS cursor',
++        [companyId,convoId,resolvedQuotedId,de.sequence,me,deCursor,de.roster,parsed.positional[1]])
++      const compatible=proof.rows[0]?.cursor
++      if (!compatible) { await txClient.query('ROLLBACK'); return err('DE_GROUP_CHANGED',2) }
+       await txClient.query("SELECT set_config('weyde.group_draft', $1, true),set_config('weyde.group_roster_draft',$2,true)",
+-        [JSON.stringify([companyId,convoId,me,deCursor]),JSON.stringify([companyId,convoId,me,resolvedQuotedId,de.roster])])
++        [JSON.stringify([companyId,convoId,me,compatible]),JSON.stringify([companyId,convoId,me,resolvedQuotedId,de.roster])])
+     }
+     await txClient.query(
+       `INSERT INTO messages (id, conversation_id, author_id, kind, body, sequence, attachment, attachments, quoted_message_id, company_id)

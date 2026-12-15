@@ -1,0 +1,19 @@
+"""Offline record audit: no file service, SDK, inference, restore or authorization replay."""
+from collections import Counter
+from hashlib import file_digest,sha256
+from pathlib import Path
+import json
+here=Path(__file__).resolve().parent;root=here.parents[2];load=lambda p:json.loads(p.read_bytes());ix=load(here/'index.json')
+def digest(p):
+    with p.open('rb') as f:return file_digest(f,'sha256').hexdigest()
+def gate(folder,state,current):
+    p=root/folder;s=load(p/'start.json');r=load(p/'result.json');assert digest(p/'start.json')==r['start_sha256'] and r['id']==s['id']==p.parent.name and r['fingerprint']==s['fingerprint']==p.name and r['status']==state;assert Counter(i['case'].split('.')[-1] for i in r['items'])==Counter(s['identity']['gate']['cases']);
+    if current:assert r['exit_code']==0 and all(i['status']=='PASS' for i in r['items']) and load(root/'qa/verification/gates.json')[r['id']]==s['identity']['gate'] and all(digest(root/f)==d for f,d in s['identity']['inputs'].items())
+    return len(r['items'])
+assert gate(ix['red'],'FAIL',False)==12;units=gate(ix['unit'],'PASS',True);native=gate(ix['isolated'],'PASS',True);reuse=sum(gate(f,'PASS',True) for f in ix['reused']);m=load(root/ix['isolated']/'scene.json');v=load(root/m['path']);assert digest(root/m['path'])==m['sha256'] and m['exit_code']==v['scope_exit']==0 and m['cleanup'] and v['cleanup_verified'] and v['sources_unchanged'] and m['error'] is None and v['phases'][-1]=='private_state_removed';assert all(digest(root/f)==h for f,h in v['source_sha256'].items());o=v['observations'];s=o['seed'];g=o['registration'];nonce=Path(m['path']).parent.name;raw=('A08 offline inspection\r\n'+nonce+'\r\n原始附件内容\r\n').encode();h=sha256(raw).hexdigest();ref=dict(attachmentId='sha256:'+h,bytes=len(raw),name='inspection.txt');assert s['ref']==s['seed']['out']['ref']==ref and s['seed']['sdk_exit']==0;assert g['hard_link'] and s['message']==s['seed']['message']==g['message'] and s['scope']==g['scope'] and len(raw)==g['bytes'] and g['source_sha256']==h;assert s['session']=='de-'+sha256(json.dumps(s['scope'],sort_keys=True,separators=(',',':')).encode()).hexdigest()[:24];assert s['alias']==f'dsh/attachments/v1/files/{h[:2]}/{h}/inspection.txt' and s['object']==f'dsh/attachments/v1/file-objects/{h[:2]}/{h}' and s['seed']['out']['path']=='/work/'+s['alias'];assert s['archive_sha256']=='46667ef70cb0380ed8fa4354629bfc822de5bb2773ea21a40959909bfbe9fa3b' and s['seed']['methods']==['initialize','session/prompt','session/wait','shutdown'];r=o['reads'];order=('correct','missing_alias','same_length_wrong_bytes','revoked_copy_grant');assert set(r)==set(order);last=s['seed']['exit_at']
+for k in order:
+    x=r[k];assert x['start']>last and x['exit_at']>x['start'] and x['methods']==['initialize','shutdown'] and x['uid']==61124 and x['sdk_exit']==0 and x['executable']==s['seed']['executable'] and x['model_requests']==1;last=x['exit_at'];assert (x['allowed'],x['released_bytes'],x['released_sha256'])==((True,len(raw),h) if k=='correct' else (False,0,None))
+p=o['preservation'];assert p==dict(source_sha256=h,copy_sha256=h,source_log_sha256=g['log_sha256'],copy_log_sha256=g['log_sha256'],files_copied=3);assert o['scripted_model']==['accepted'] and v['result']==dict(status='PASS',successful_cold_reads=1,refusals=3,cold_prompt_calls=0,cold_model_calls=0,formal_release=False)
+for f in ix['prior']:
+    old=load(root/f);assert old['exit_code']==0 and digest(root/old['scene'])==old['sha256']
+print(json.dumps(dict(mode='offline_no_replay',contracts=units,native_cases=native,native_attempts=1,reused_contracts=reuse,verified_bytes=len(raw),content_sha256=h,cold_reads=4,cold_success=1,cold_denied=3,denied_output_bytes=0,cold_model_calls=0,scripted_seed_calls=1,clean=True,formal_A08=False,scene=m['path'],sha256=m['sha256'])))

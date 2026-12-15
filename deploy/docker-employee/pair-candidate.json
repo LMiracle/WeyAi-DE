@@ -1,0 +1,14 @@
+{
+  "state": "smoke_passed",
+  "context": "desktop-linux",
+  "engine_id": "9ea36c63-1883-4e6c-88d3-7a3f2bc62daa",
+  "image_id": "sha256:ce69b6c53a201dca50d4667070a5abe03053ec7687963c4945b81c57c88c94db",
+  "tag": "weyai-de-docker-employee:local-pair-v1-20261212-a",
+  "platform": "linux/amd64",
+  "image_version": "employee-pair-v1",
+  "build": "python -B deploy/docker-employee/build.py --targeted-pair --tag weyai-de-docker-employee:local-pair-v1-20261212-a",
+  "contract": "qa/validation/docker-pair-target/contract.md",
+  "verification": "qa/validation/docker-pair-target/verification.jsonl",
+  "build_run": "09b23df272a0403da386317218328e86",
+  "helper_invariants_run": "f20d2cd63dbd431ba88c0a6370548ddf"
+}

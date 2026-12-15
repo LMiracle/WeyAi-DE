@@ -1,0 +1,95 @@
+diff --git a/src/components/Message.tsx b/src/components/Message.tsx
+--- a/src/components/Message.tsx
++++ b/src/components/Message.tsx
+@@ -14,6 +14,7 @@
+ import { cn, parseBody, parseBlocks } from '@/lib/utils'
+ import { IBoard, ICalendar, IFile, IFigma, IMail } from './icons'
+ import { ImageViewer } from './ImageViewer'
++import { ProtectedChatAttachment, isLocalChatFile } from './ProtectedChatAttachment'
+ import { useParticipants } from '@/stores/participants'
+ import { useApp } from '@/stores/app'
+ import { useMe } from '@/stores/auth'
+@@ -1066,6 +1067,7 @@
+       attachments.length > 1 && 'rounded-[12px] border border-ink-100 bg-cloud/75 p-1.5',
+     )}>
+       {attachments.map((attachment, index) => (
++        isLocalChatFile(attachment) ? <ProtectedChatAttachment key={`${msg.id}-${attachment.key}-${index}`} file={attachment} room={msg.conversationId} /> :
+         <SingleAttachmentCard key={`${attachment.key ?? attachment.url ?? attachment.name}-${index}`} attachment={attachment} />
+       ))}
+     </div>
+diff --git a/src/components/ProtectedChatAttachment.tsx b/src/components/ProtectedChatAttachment.tsx
+new file mode 100644
+--- /dev/null
++++ b/src/components/ProtectedChatAttachment.tsx
+@@ -0,0 +1,71 @@
++import { useLayoutEffect, useRef, useState } from 'react'
++import type { Message } from '@/types'
++import { useAuth } from '@/stores/auth'
++import { useApp } from '@/stores/app'
++
++type FileRef = NonNullable<Message['attachments']>[number]
++const keyPattern = /^attachments\/[0-9a-f]{32}\.[a-z0-9]{1,8}$/
++const headEvery = 4000, maxLease = 12000, maxBytes = 25 * 1024 * 1024
++
++export function isLocalChatFile(a: FileRef) {
++  // A local attachment descriptor never falls back to opening the raw href on failure.
++  return typeof a.url === 'string' && a.url.startsWith('/uploads/attachments/')
++}
++
++export function ProtectedChatAttachment({file, room}: {file: FileRef; room: string}) {
++  const epoch = useAuth(s=>s.contextEpoch)
++  const selected = useApp(s=>s.selectedConversationId)
++  const instance = useRef({epoch,room})
++  const generation = useRef(0), pending = useRef<AbortController | null>(null)
++  const blob = useRef(''), poll = useRef<number|undefined>(undefined), expiry = useRef<number|undefined>(undefined)
++  const [view,setView] = useState<{text?:string,image?:string}|null>(null)
++  const [note,setNote] = useState('')
++  const clear = () => {
++    generation.current++; pending.current?.abort(); pending.current=null
++    clearInterval(poll.current); clearTimeout(expiry.current)
++    if(blob.current) URL.revokeObjectURL(blob.current); blob.current=''
++  }
++  const close = (message='') => {clear();setView(null);setNote(message)}
++  const current = () => {const a=useAuth.getState();return instance.current.epoch===a.contextEpoch && instance.current.room===room && useApp.getState().selectedConversationId===room && a.user?.id && a.token && a.activeCompanyId}
++  useLayoutEffect(()=>{
++    const hide=()=>{if(document.hidden)close()};const leave=()=>close()
++    document.addEventListener('visibilitychange',hide);window.addEventListener('pagehide',leave)
++    return ()=>{clear();document.removeEventListener('visibilitychange',hide);window.removeEventListener('pagehide',leave)}
++  },[epoch,selected,room,file.key])
++  async function act(save:boolean){
++    close();if(!current() || !file.key || !keyPattern.test(file.key) || file.url!=='/uploads/'+file.key){setNote('附件不可用');return}
++    const generationAtStart=generation.current, auth=useAuth.getState(), path='/uploads/'+file.key
++    const ctl=new AbortController();pending.current=ctl
++    const valid=()=>generation.current===generationAtStart && current() && !document.hidden && !ctl.signal.aborted
++    const headers={Authorization:'Bearer '+auth.token,'X-Company-Id':auth.activeCompanyId!}
++    const fetchFile=(method:'GET'|'HEAD')=>fetch(path,{method,headers,mode:'same-origin',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.any([ctl.signal,AbortSignal.timeout(7000)])})
++    const inaccessible='附件不可用或访问权限已变更'
++    try{
++      setNote('正在读取附件…');const r=await fetchFile('GET');if(!r.ok)throw Error('read')
++      if(!valid())return
++      const length=Number(r.headers.get('content-length'));if(!Number.isSafeInteger(length)||length<1||length>maxBytes||length!==file.size)throw Error('size')
++      const bytes=await r.blob();if(!valid())return;if(bytes.size!==length)throw Error('partial')
++      if(save){
++        const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));const a=document.createElement('a');a.download=file.name.replace(/[\\/\u0000-\u001f]/g,'_');a.href=url
++        try{a.click()}finally{window.setTimeout(()=>URL.revokeObjectURL(url),1000)}setNote('已提交保存');return
++      }
++      if(/^(text\/(csv|plain|markdown)|application\/json)$/.test(file.mime??'')){
++        const preview=await bytes.slice(0,65536).text();if(!valid())return;setView({text:preview+(length>65536?'\n（仅显示前 64 KiB）':'')})
++      }else if(/^image\/(png|jpeg|gif|webp)$/.test(file.mime??'')){
++        blob.current=URL.createObjectURL(new Blob([bytes],{type:file.mime}));setView({image:blob.current})
++      }else{setNote('此格式不支持在聊天中预览，请保存后打开');return}
++      setNote('');const renew=()=>{clearTimeout(expiry.current);expiry.current=window.setTimeout(()=>{if(generation.current===generationAtStart)close('预览授权已到期，请重新打开')},maxLease)};renew()
++      let checking=false;poll.current=window.setInterval(async()=>{if(!valid()||checking)return;checking=true;try{const res=await fetchFile('HEAD');if(valid()){if(res.ok)renew();else close(inaccessible)}}catch{if(valid())close(inaccessible)}finally{checking=false}},headEvery)
++    }catch{if(generation.current===generationAtStart)close(inaccessible)}
++  }
++  if(epoch!==instance.current.epoch||selected!==room)return null
++  const previewable=/^(text\/(plain|csv|markdown)|application\/json|image\/(png|jpeg|gif|webp))$/.test(file.mime??'')
++  return <section aria-label={'聊天附件：'+file.name} className="mt-2 p-2 rounded border border-ink-100">
++    <span>{file.name}</span>{' '}{previewable && <button type="button" onClick={()=>void act(false)}>预览附件</button>}{' '}
++    <button type="button" onClick={()=>void act(true)}>保存附件</button>
++    {note && <p role="status">{note}</p>}
++    {view && <div role="region" aria-label="附件预览"><button type="button" onClick={()=>close()}>关闭预览</button>
++      {view.image ? <img src={view.image} alt={file.name} /> : <pre className="max-h-64 overflow-auto whitespace-pre-wrap">{view.text}</pre>}
++    </div>}
++  </section>
++}

@@ -1,0 +1,87 @@
+name: weyai-de-lab-r1
+
+x-image: &runtime
+  image: weyai-de-lab-r1-worker:local
+  pull_policy: never
+  platform: linux/amd64
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  ulimits:
+    core: 0
+
+services:
+  relay:
+    <<: *runtime
+    network_mode: none
+    hostname: A-test-linux # Docker shares the donor hostname with network_mode: service.
+    user: '65534:65534'
+    entrypoint: [/usr/bin/python3, -IB, /opt/wey-lab/sidecar.py]
+    stop_signal: SIGINT
+    restart: unless-stopped
+    pids_limit: 64
+    mem_limit: 128m
+    volumes:
+      - type: volume
+        source: imwire
+        target: /run/imwire
+        read_only: true
+        volume:
+          nocopy: true
+    healthcheck:
+      test: [CMD, /usr/bin/python3, -IB, /opt/wey-lab/health.py, relay]
+      interval: 5s
+      timeout: 6s
+      retries: 6
+
+  worker:
+    <<: *runtime
+    network_mode: service:relay
+    depends_on:
+      relay:
+        condition: service_healthy
+        restart: true
+    user: '0:0' # Only tini/startup shim; shim execs the actual resident as 65534:65534.
+    init: true
+    cap_add: [SETUID, SETGID, KILL] # Drop IDs; tini forwards stop to the child.
+    entrypoint: [/usr/bin/python3, -IB, /opt/wey-lab/launcher.py]
+    restart: unless-stopped
+    pids_limit: 128
+    mem_limit: 1200m
+    volumes:
+      - type: volume
+        source: release
+        target: /opt/weyai-de/running
+        read_only: true
+        volume:
+          nocopy: true
+          subpath: current
+      - type: volume
+        source: boot
+        target: /run/wey-boot
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
+        source: worker-state
+        target: /var/lib/weyai-de-worker
+    tmpfs:
+      - /run/weyai-de:rw,nosuid,nodev,noexec,uid=65534,gid=65534,mode=0750,size=1m
+    healthcheck:
+      test: [CMD, /usr/bin/setpriv, '--reuid=65534', '--regid=65534', --clear-groups, --, /usr/bin/python3, -IB, /opt/wey-lab/health.py, worker]
+      interval: 5s
+      timeout: 6s
+      retries: 6
+      start_period: 15s
+
+volumes:
+  imwire:
+    name: weyai-de-lab-r1-imwire
+    external: true
+  release:
+    name: weyai-de-lab-r1-release
+    external: true
+  boot:
+    name: weyai-de-lab-r1-boot
+    external: true
+  worker-state: {}

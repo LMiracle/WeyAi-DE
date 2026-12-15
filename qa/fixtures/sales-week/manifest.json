@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "name": "sales-week-private-pilot",
+  "currency": "CNY",
+  "unit": "whole yuan",
+  "window": {
+    "zone": "Asia/Shanghai",
+    "start": "2026-11-30T00:00:00+08:00",
+    "endExclusive": "2026-12-07T00:00:00+08:00"
+  },
+  "cumora": {
+    "tag": "v0.18.10",
+    "commit": "c9dab4ae53ef2f8169cbbbf11977f0900ab54c0b"
+  },
+  "dshProduct": {
+    "commit": "bcb4630bdd7e37ad06ec5308957916b2ad40add5",
+    "referenceRuntime": "dsh-v0.2.3-alpha.3"
+  },
+  "files": {
+    "sales.csv": "727d90f0739e42f8c1702bd48d419ed06720bb276c56a85762fa73f519b3a36d",
+    "refunds.csv": "95d4eac6eb4b949e9c8e2739c6d47d7e6f1a9344854f7e2f1c9b9dc5862f7533",
+    "expected.json": "17b7657302c905e6b988a33fc9e4f31ac19f7a652bdde91915a621e8b2801dfb",
+    "audiences.json": "3450ce67a71cfc5e86f5b7aa0d3d70d7040ea5e21a8b4c156b35363293274c83",
+    "acceptance.json": "e3a779113bb2030a937dcb665c3d1f349cbb1849e9e883e0c624de486b4a966c"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "old": {
+    "artifact": "qa/verification/runs/tenant.group-package-build.v1/5c53dcc5cd9234dbecf0e1d112d2b2e7098654bde3d398deca5a96faf6652dd0/artifact.json",
+    "archive": "qa/verification/runs/tenant.group-package-build.v1/5c53dcc5cd9234dbecf0e1d112d2b2e7098654bde3d398deca5a96faf6652dd0/weyai-de-group-console_0.1.0~pilot1-1_amd64.deb",
+    "sha256": "719c8dcd69044bde069550201c2917844b6d817bcd45233092a58fb421987189",
+    "version": "0.1.0~pilot1-1"
+  },
+  "candidate": {
+    "artifact": "qa/verification/runs/tenant.group-package-build.v1/0767b1ae7228ef91dec4b6907ed6d0569c0f710433a5a69449f373b2b487fbdc/artifact.json",
+    "archive": "qa/verification/runs/tenant.group-package-build.v1/0767b1ae7228ef91dec4b6907ed6d0569c0f710433a5a69449f373b2b487fbdc/weyai-de-group-console_0.1.0~pilot1-2_amd64.deb",
+    "sha256": "2bf1d7d03be22d6d8c21891308d035e2d4e000cb6b585d3612c8b168c8863f70",
+    "version": "0.1.0~pilot1-2"
+  }
+}

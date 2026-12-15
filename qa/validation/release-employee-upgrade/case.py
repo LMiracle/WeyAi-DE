@@ -1,0 +1,40 @@
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import importlib.util,json,os,re,secrets,shutil,sqlite3,subprocess as sp,sys,time,traceback
+from threading import Thread
+HERE=Path(__file__).resolve().parent;ROOT=HERE.parents[2];QA=HERE.parent;sys.path[:0]=[str(QA/'tenant-workspace-takeover'),str(QA/'tenant-runtime'),str(ROOT/'de-server/release')];import scenario as rt,runtime as w
+spec=importlib.util.spec_from_file_location('native_read_fixture',QA/'tenant-prior-turn/case.py');fx=importlib.util.module_from_spec(spec);spec.loader.exec_module(fx);need=rt.need;emit=lambda k,v:rt.emit('observation',{k:v});enc=rt.encode
+
+def main(mode,nonce):
+    need(mode=='accept' and re.fullmatch('[a-f0-9]{16}',nonce) and os.getpid()==1 and Path('/proc/self/cgroup').read_text().strip()=='0::/system.slice/weyai-tenant-runtime-'+nonce+'.scope','SCOPE');print('@namespace '+os.readlink('/proc/self/ns/mnt'),flush=True);packages=json.loads((QA/'tenant-workspace-takeover/packages.json').read_bytes());calls=[];profile=rt.Profile(nonce);question=rt.QUESTION;answer='已确认工作区接管标记 '+nonce
+    with TemporaryDirectory(dir='/tmp',prefix='takeover-') as tmp,fx.company() as im:
+        root=Path(tmp);base=root/'packages';base.mkdir();state=root/'state';state.mkdir(mode=0o700);os.chown(state,rt.w.UID,rt.GID);slot,reg=rt.install_profile(root,profile);active=root/'active';rt.materialize_runtime(active);rt.mark('prior_package');svc,old=w.install(base,packages['old']);emit('prior_install',old);computer,token=rt.w.enrolled(im,dict(tenant=rt.WORKSPACE,employee=rt.EMPLOYEE,host=rt.HOST));room=im.dm;register=reg|dict(room=room,computer=computer,im_base=f'http://127.0.0.1:{im.port}');cfg=root/'reader.json';cfg.write_bytes(enc(register));cfg.chmod(0o444);wire=im._directory/'home/read-wire'
+        with fx.model(profile,question,[answer],(token,*im._tokens.values()),calls) as port:
+            boot=register|dict(device_token=token,model_base=f'http://127.0.0.1:{port}/v1');rt.mark('original_confirmed_turn')
+            with w.worker(state,active,svc,slot,boot,'old') as events:
+                origin=im.post(rt.OWNER,room,question);posted=events.read(85);need(posted['event']=='posted' and posted['origin']==origin and posted['sdk_exit']==0,'POSTED');reply=posted['reply'];baseline=w.records(state);rows=im.sql(room);need(baseline['origin']==origin and baseline['reply']==reply and not baseline['boot'] and len(rows)==2 and rows==im.view(rt.OWNER,room) and rows[1]['quote']==origin and rows[1]['id']==reply and calls==['accepted'],'SEED');emit('baseline',dict(records=baseline,im=rows,actual_dsh=rt.w.file_sha(active/rt.seats.EXE)))
+                # From this point, no fixture stop/install/start methods drive the release.
+                from control import Control,local_api
+                from ledger import Ledger,Principal,key
+                shutil.copyfile(ROOT/packages['candidate']['archive'],root/'candidate.deb');(root/'candidate.deb').chmod(0o444)
+                db=root/'upgrade.sqlite';ledger=Ledger(db);target={k:boot['target'][k] for k in ('tenant','employee','host','instance')}|dict(im=room);binding='seat-local:'+key([target,computer,w.identity(base)]);ledger.enroll(target,binding);ctrl=Control(ledger,None,None);gate=ctrl.configure_owned_employee_upgrade(root,state,slot,active,boot,rt.w.UID,rt.GID,events.proc,{k:baseline[k] for k in ('origin','reply','archive')},binding,'upgrade-'+nonce);seat=gate.seat
+                tokens={r:secrets.token_hex(24) for r in ('V','P','D','B')};principals={tokens[r]:Principal(('other-org' if r=='B' else rt.TENANT),'operator-'+r,{'V':'viewer','P':'publisher','D':'deployer','B':'deployer'}[r]) for r in tokens};commands=[]
+                def journal():
+                    with closing(sqlite3.connect(db.as_uri()+'?mode=ro',uri=True)) as sql:return sql.execute('SELECT actor,event FROM journal WHERE digest=? ORDER BY id',(gate.d,)).fetchall()
+                try:
+                    with local_api(ctrl,principals.get) as srv:
+                        th=Thread(target=srv.serve_forever,daemon=True);th.start()
+                        def cli(r,flag=None,tag=None):
+                            cmd=['/usr/bin/python3','-IB',str(ROOT/'de-server/tenant/manage.py'),'--db',str(root/'unused.sqlite'),'employee-upgrade',rt.EMPLOYEE,'--port',str(srv.server_port)]+([flag,tag] if flag else []);p=sp.run(cmd,input=(tokens[r]+'\n').encode(),capture_output=True,timeout=115);v=json.loads(p.stdout);need(not (root/'unused.sqlite').exists() and not p.stderr,'CLI_TRANSPORT');commands.append(dict(actor=r,action=flag or 'preview',exit=p.returncode,status=v.get('phase',v.get('error'))));return v
+                        try:
+                            rt.mark('server_review_and_approval');before=w.peer(state,svc);tag=cli('V')['digest'];need(tag==gate.d and cli('B')=={'error':'NOT_FOUND'} and cli('D','--run',tag)=={'error':'NOT_APPROVED'} and cli('P','--approve',tag)['phase']=='approved' and len(journal())==2,'APPROVAL');emit('approval',dict(digest=tag,old=before,journal=journal(),candidate=gate.b['candidate']));rt.mark('server_upgrade');v=cli('D','--run',tag);emit('server_reply',dict(reply=v,commands=commands,journal=journal()));need(v.get('phase')=='verified','UPGRADE_VERDICT');first=w.peer(state,svc);got=w.records(state);need(got==baseline|dict(boot=[('readable',baseline['archive'])]) and first['worker']==gate.b['candidate']['worker'] and (first['pid'],first['start'])!=(before['pid'],before['start']),'CANDIDATE');status=w.tool('dpkg-query','--admindir='+str(base/'var/lib/dpkg'),'-W','-f=${Status}|${Version}|${Architecture}',w.NAME).decode().strip();need(status=='install ok installed|'+packages['candidate']['version']+'|amd64','INSTALLED_READBACK');rt.mark('read_only_confirmation');need(cli('D','--reconcile',tag)==v and cli('D','--run',tag)==v and w.peer(state,svc)==first,'REPEAT');need([i[1] for i in journal()]==['employee_upgrade_'+x for x in ('preview','approved','stop_reserved','install_reserved','start_reserved','verified')],'JOURNAL');need(im.sql(room)==im.view(rt.OWNER,room)==rows and calls==['accepted'],'REPLAY');emit('installed',dict(receipt=v['receipt'],old=before,candidate=first,status=status,state=got,commands=commands,journal=journal()))
+                            dbfile=state/'progress.sqlite';pre=w.H(dbfile.read_bytes());cmd=rt.w.kernel_root()+['--ro-bind',str(svc),'/svc','--ro-bind',str(state),'/state','--ro-bind',str(slot),'/profile-slot','--ro-bind',str(cfg),'/registration.json','--',*rt.w.DROP,'/usr/bin/python3','-IB','/svc/prior_turn.py'];pr=sp.run(cmd,input=enc(dict(origin=origin,member_session=im._tokens[rt.OWNER])),capture_output=True,timeout=20,env=rt.w.ENV);obj=json.loads(pr.stdout);gets=[json.loads(x) for x in wire.read_bytes().splitlines()];need(pr.returncode==0 and obj==dict(origin=origin,reply=reply,question=question,answer=answer) and gets==[['GET','/api/de-retained-dm/'+room+'/'+origin,200]]*2 and w.H(dbfile.read_bytes())==pre and calls==['accepted'] and im.sql(room)==rows,'MEMBER_READ');emit('readback',dict(origin=origin,reply=reply,gets=gets,body_sha256=w.H(enc(obj)),db_before=pre,db_after=w.H(dbfile.read_bytes()),model_calls=len(calls),rows=len(rows)))
+                        finally:srv.shutdown();th.join(4)
+                finally:
+                    try:seat.owner.shutdown_owned_candidate()
+                    finally:seat.close()
+    need(not root.exists(),'CLEANUP');rt.mark('private_state_removed');rt.emit('result',dict(status='PASS',old_turns=1,verified_package_changes=1,history_reads=1,post_upgrade_model_calls=0,formal_A08=False))
+if __name__=='__main__':
+    try:main(*sys.argv[1:])
+    except Exception as e:rt.emit('error',dict(stage=rt.phase,code=rt.safe_code(e),sites=[f'{Path(x.filename).name}:{x.lineno}' for x in traceback.extract_tb(e.__traceback__)[-6:]]));sys.exit(2)

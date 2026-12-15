@@ -1,0 +1,30 @@
+[Unit]
+Description=WeyAi-DE single-seat pinned enterprise IM transport
+Requires=weyai-de-im-link.socket
+After=weyai-de-im-link.socket
+AssertPathExists=/run/netns/weyai-de-im-egress
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 -I -B /opt/weyai-de/service/im_link.py
+DynamicUser=yes
+NetworkNamespacePath=/run/netns/weyai-de-im-egress
+LoadCredential=binding:/etc/weyai-de/im-link.json
+LoadCredential=ca:/etc/weyai-de/im-link-ca.pem
+LoadCredential=release:/var/lib/weyai-de-host/current/release.json
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictNamespaces=yes
+CapabilityBoundingSet=
+InaccessiblePaths=-/etc/weyai-de -/var/lib/weyai-de-worker -/var/lib/weyai-de-host
+LimitCORE=0
+TasksMax=24
+MemoryMax=128M
+UMask=0077

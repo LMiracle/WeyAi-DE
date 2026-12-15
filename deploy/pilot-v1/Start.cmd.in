@@ -1,0 +1,16 @@
+@echo off
+setlocal
+cd /d "%~dp0" || exit /b 1
+set "launcher=%SystemRoot%\py.exe"
+if not exist "%launcher%" set "launcher=py.exe"
+"%launcher%" -3 -IB -X utf8 verify.py @MANIFEST@
+if errorlevel 1 goto fail
+if /i "%~1"=="--smoke" goto smoke
+call de-server\start-pilot.cmd
+exit /b %errorlevel%
+:smoke
+call de-server\start-pilot.cmd --smoke
+exit /b %errorlevel%
+:fail
+if "%~1"=="" pause
+exit /b 2

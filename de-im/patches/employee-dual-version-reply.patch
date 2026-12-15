@@ -1,0 +1,89 @@
+diff --git a/server/src/agents/cli.ts b/server/src/agents/cli.ts
+--- a/server/src/agents/cli.ts
++++ b/server/src/agents/cli.ts
+@@ -1848,5 +1848,11 @@
+ 
+-async function cmdReply(parsed: ParsedArgs): Promise<CliResult> {
++export async function submitDeGroup(c:{sub:string;companyId:string|null;computerId:string|null;assignmentId:string},b:{room:string;root:string;sequence:number;text:string;messageVersion:string;memberVersion:string}): Promise<CliResult> {
++  if (!c.computerId || !c.companyId) return err('DE_GROUP_BASELINE_REQUIRED',2)
++  return cmdReply({positional:[b.room,b.text],literalFrom:1,flags:{as:c.sub,quote:b.root,'de-cursor':b.messageVersion}},
++    {company:c.companyId,computer:c.computerId,assignment:c.assignmentId,roster:b.memberVersion,sequence:b.sequence})
++}
++
++async function cmdReply(parsed: ParsedArgs, de?:{company:string;computer:string;assignment:string;roster:string;sequence:number}): Promise<CliResult> {
+   const me = resolveAs(parsed)
+   const convoId = parsed.positional[0]
+   // Strip any hallucinated <tool_call> XML on the way in too — defense in depth.
+@@ -1904,5 +1910,6 @@
+   const companyId = cv[0].company_id
+   const deGuarded = cv[0].actor_is_agent && cv[0].kind === 'group'
++  if ((deGuarded && !de) || (de && (!deGuarded || de.company!==companyId))) return err('DE_GROUP_BASELINE_REQUIRED',2)
+   const deCursor = parsed.flags['de-cursor']
+   if (deGuarded && (typeof deCursor !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(deCursor))) {
+     return err('DE_GROUP_BASELINE_REQUIRED', 2)
+@@ -2430,7 +2437,20 @@
+       }
+     }
+     if (deGuarded) {
+-      await txClient.query("SELECT set_config('weyde.group_draft', $1, true)", [JSON.stringify([companyId, convoId, me, deCursor])])
++      // These locks last through message, counter and outbox commit. No new versions are selected for the caller.
++      if (!de || !resolvedQuotedId) { await txClient.query('ROLLBACK'); return err('DE_GROUP_BASELINE_REQUIRED',2) }
++      const placement=await txClient.query(`SELECT p.id FROM participants p JOIN computers d ON d.company_id=p.company_id AND d.id=p.computer_id
++        WHERE p.id=$1 AND p.company_id=$2 AND p.kind='agent' AND p.departed_at IS NULL AND p.computer_id=$3 AND p.runtime_assignment_id=$4
++          AND d.revoked_at IS NULL FOR SHARE OF p,d`,[me,companyId,de.computer,de.assignment])
++      if (placement.rowCount!==1) { await txClient.query('ROLLBACK'); return err('DE_GROUP_ROSTER_CHANGED',2) }
++      const root=await txClient.query(`SELECT m.id FROM messages m JOIN participants p ON p.company_id=m.company_id AND p.id=m.author_id
++        JOIN conversation_members cm ON cm.company_id=m.company_id AND cm.conversation_id=m.conversation_id AND cm.participant_id=m.author_id
++        WHERE m.company_id=$1 AND m.conversation_id=$2 AND m.id=$3 AND m.sequence=$4 AND p.kind='human' AND p.departed_at IS NULL
++          AND m.kind='text' AND m.tool IS NULL AND m.attachment IS NULL AND m.poll IS NULL AND m.quoted_message_id IS NULL AND m.delivery_recipient_id IS NULL
++          AND COALESCE(m.attachments,'[]'::jsonb)='[]'::jsonb AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.company_id=m.company_id AND n.conversation_id=m.conversation_id AND n.sequence>m.sequence) FOR SHARE OF m,p,cm`,[companyId,convoId,resolvedQuotedId,de.sequence])
++      if (root.rowCount!==1) { await txClient.query('ROLLBACK'); return err('DE_GROUP_CHANGED',2) }
++      await txClient.query("SELECT set_config('weyde.group_draft', $1, true),set_config('weyde.group_roster_draft',$2,true)",
++        [JSON.stringify([companyId,convoId,me,deCursor]),JSON.stringify([companyId,convoId,me,resolvedQuotedId,de.roster])])
+     }
+     await txClient.query(
+       `INSERT INTO messages (id, conversation_id, author_id, kind, body, sequence, attachment, attachments, quoted_message_id, company_id)
+@@ -2478,6 +2498,7 @@
+     await txClient.query('ROLLBACK').catch(() => { /* already failed */ })
+     const deError = (e as { code?: string })?.code
+     if (deError === 'PDE01') return err('DE_GROUP_BASELINE_REQUIRED', 2)
++    if (deError === 'PDE03') return err('DE_GROUP_ROSTER_CHANGED', 2)
+     if (deError === 'PDE02') return err('DE_GROUP_CHANGED', 2)
+     throw e
+   } finally {
+diff --git a/server/src/agents/runtime/server.ts b/server/src/agents/runtime/server.ts
+--- a/server/src/agents/runtime/server.ts
++++ b/server/src/agents/runtime/server.ts
+@@ -22,7 +22,7 @@
+ import { publicBodyParserError } from '../../body-parser-errors.js'
+ import { pool } from '../../db/pool.js'
+ import { AGENDA_CLASSIFIER_ERROR, claimStallNudge, classifyAgendaActionable, gatherAgentAgenda, renderAgendaBrief } from '../agenda.js'
+-import { runCli } from '../cli.js'
++import { runCli, submitDeGroup } from '../cli.js'
+ import { buildTriageRequest, gatherClaimsByConvo } from '../inbox-triage.js'
+ import {
+   createAgentRun,
+@@ -243,6 +243,23 @@
+ // the same agent-runtime JWT; we *strip* any `--as` the caller passed
+ // and inject the token's pinned agentId so a compromised pod can't
+ // impersonate another agent.
++// Text-only, explicit frozen-basis submission. Runtime identity comes exclusively from verified claims.
++// No tenant, author, credential, CLI flags, attachment or arbitrary operation is accepted in the body.
++runtimeRouter.post('/de-group-reply', withAgent(async (c, req, res) => {
++  const b=req.body, id=(v:unknown)=>typeof v==='string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(v),
++    version=(v:unknown)=>typeof v==='string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v)
++  res.setHeader('Cache-Control','no-store')
++  if (!c.computerId || !b || Object.keys(b).sort().join(',')!=='memberVersion,messageVersion,room,root,sequence,text' ||
++      !id(b.room)||!id(b.root)||!version(b.messageVersion)||!version(b.memberVersion)||!Number.isInteger(b.sequence)||b.sequence<1||b.sequence>=2147483647||
++      typeof b.text!=='string'||!b.text.length||Buffer.byteLength(b.text)>4096||b.text!==b.text.trim()||b.text.startsWith('-')||/[\u0000-\u001f\u007f\uFEFF\\]|<\/?(?:tool_call|function_call)>/iu.test(b.text)) {
++    res.status(400).json({error:'invalid explicit reply'}); return
++  }
++  const r=await submitDeGroup(c,b)
++  const known=['DE_GROUP_CHANGED','DE_GROUP_ROSTER_CHANGED','DE_GROUP_BASELINE_REQUIRED']
++  // Never return a CLI error containing text from other messages.
++  res.json({ok:r.ok,exitCode:r.exitCode,text:known.includes(r.text)?r.text:'',sideEffects:(r.sideEffects??[]).map(e=>({event:e.event,command:e.command,medium:e.medium,conversationId:e.conversationId,messageId:e.messageId,sequence:e.sequence,authorId:e.authorId,companyId:e.companyId,quotedMessageId:e.quotedMessageId,attachment:e.attachment}))})
++}))
++
+ runtimeRouter.post('/cli', withAgent(async (c, req, res) => {
+   const body = req.body as { argv?: unknown } | undefined
+   const argv = Array.isArray(body?.argv) ? body!.argv.filter((x): x is string => typeof x === 'string') : null

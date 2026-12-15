@@ -1,0 +1,14 @@
+from pathlib import Path
+from hashlib import sha256
+from collections import Counter
+import json
+here=Path(__file__).resolve().parent;root=here.parents[2];load=lambda p:json.loads(p.read_bytes());h=lambda p:sha256(p.read_bytes()).hexdigest();idx=load(here/'review-input.json');ds=[root/n for n in idx['runs']];spec=load(root/'qa/verification/gates.json');counts=[];scenes=[]
+for i,p in enumerate(ds):
+    s=load(p/'start.json');r=load(p/'result.json');assert s['id']==r['id']==p.parent.name and h(p/'start.json')==r['start_sha256'] and s['fingerprint']==r['fingerprint']==p.name;assert Counter(x['case'].split('.')[-1] for x in r['items'])==Counter(s['identity']['gate']['cases']);counts.append(len(r['items']));assert (r['status'],r['exit_code'])==(('FAIL',1) if i in (0,4) else ('PASS',0))
+    if i in (2,5,6,9,10,11):assert s['identity']['gate']==spec[s['id']] and all(h(root/f)==v for f,v in s['identity']['inputs'].items()) and all(x['status']=='PASS' for x in r['items'])
+    if i in (3,6):
+        m=load(p/'scene.json');f=root/m['path'];assert h(f)==m['sha256'];n=load(f);assert n['scope_exit']==m['exit_code']==0 and n['cleanup_verified'] and m['cleanup'] and n['sources_unchanged'];scenes.append(n)
+assert counts==[4,4,4,1,2,2,1,5,3,5,3,3] and idx['reuse']['action']=='reuse' and Path(idx['reuse']['receipt'])==ds[-1].relative_to(root)
+for n in scenes:
+    assert n['result']==dict(status='PASS',candidate_roots=4,human_inputs=4,employee_sends=0,model_calls=0,tools=0,formal_release=False);o=n['observations']['rechecks'];ids=o['origin_ids'];assert len(ids)==len(set(ids))==4 and [c['root'] for c in o['candidates']]==ids;numbers=[c['sequence'] for c in o['candidates']];assert numbers==[1,2,3,4] and all(c['clauses']==[0] for c in o['candidates']) and [c['routeRevision'] for c in o['candidates']]==[1,1,1,2];assert [r['root'] for r in o['results']]==[ids[0],ids[0],ids[1],ids[2],ids[3],ids[3]] and [r['state'] for r in o['results']]==['unchanged_readonly','invalidated','invalidated','invalidated','unchanged_readonly','invalidated'];assert all(o[k] for k in ('edit_version_only','roster_version_only','rotation_zero_im','removed_self_404','member_history_matches_sql'));w=Counter(o['wire']);assert w['fixture_input:202']==4 and w['events:404']==1 and set(w)<={'fixture_input:202','events:404','events:200','identity:200','assignment:200'}
+assert scenes[0]['observations']['rechecks']['origin_ids']!=scenes[1]['observations']['rechecks']['origin_ids'];print(json.dumps(dict(mode='offline_no_replay',new_cases_final=counts[2]+counts[5]+counts[6],regressions_executed=counts[9]+counts[10],regressions_reused=counts[11],final_human_inputs=4,final_rechecks=6,invalidated=4,unchanged_readonly=2,integrated_scenes=len(scenes),human_inputs_all_scenes=sum(n['result']['human_inputs'] for n in scenes),employee_sends=0,model_calls=0,tools=0,scope_clean=True)))

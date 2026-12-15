@@ -1,0 +1,41 @@
+"""Real Cumora member/quoted DM plus a single pinned DSH file, in one disposable company."""
+from contextlib import closing
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import base64,importlib.util,json,os,re,shutil,subprocess as sp,sys,time,traceback
+HERE=Path(__file__).resolve().parent;QA=HERE.parent;ROOT=HERE.parents[2];sys.path[:0]=[str(QA/'tenant-runtime'),str(ROOT/'de-client/service'),str(ROOT/'de-client/employee'),str(ROOT/'de-client/distribution')];import scenario as rt,member_file as mf,tenant_worker
+
+def load(label,path):
+    spec=importlib.util.spec_from_file_location(label,path);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
+pim=load('previous_im_fixture',QA/'tenant-prior-turn/case.py');cold=load('previous_sdk_fixture',QA/'tenant-dsh-file-cold/case.py');w=rt.w;need=rt.need;enc=rt.encode;H=lambda b:sha256(b).hexdigest();emit=lambda k,v:rt.emit('observation',{k:v})
+
+def main(mode,nonce):
+    need(mode=='accept' and re.fullmatch('[a-f0-9]{16}',nonce) and os.getpid()==1 and Path('/proc/self/cgroup').read_text().strip()=='0::/system.slice/weyai-tenant-runtime-'+nonce+'.scope','SCOPE');print('@namespace '+os.readlink('/proc/self/ns/mnt'),flush=True);rt.mark('signed_seat');calls=[];raw=('Approved file '+nonce+'\r\n员工资料演练\r\n').encode();h=H(raw);ref=dict(attachmentId='sha256:'+h,bytes=len(raw),name='inspection.txt');ask='Confirm test file.';answer='FILE_OK';profile=rt.Profile(nonce)
+    try:
+        with TemporaryDirectory(dir='/tmp',prefix='member-dsh-file-') as tmp:
+            root=Path(tmp);slot,reg=rt.install_profile(root,profile);active=root/'image';rt.materialize_runtime(active);svc=root/'svc';trust=root/'seat';copy=root/'frozen';work=root/'dsh-writer';mode_file=root/'mode';inp=root/'source';
+            for p in (svc,trust,copy):p.mkdir();p.chmod(0o755)
+            work.mkdir(mode=0o700);os.chown(work,w.UID,rt.GID);mode_file.write_bytes(b'seed');inp.write_bytes(raw);mode_file.chmod(0o444);inp.chmod(0o444)
+            for p in [*rt.SVC_SOURCES.values(),ROOT/'de-client/service/member_file.py',*[ROOT/'de-client/conversation'/n for n in ('member-file-bytes.mjs','dsh-file-cold.mjs','dsh-file-reader.mjs')],QA/'tenant-dsh-file-cold/runtime.py',QA/'tenant-dsh-file-cold/fixture-plugin.mjs']:
+                shutil.copyfile(p,svc/p.name);(svc/p.name).chmod(0o444)
+            def admin(n,v):
+                p=trust/n;temp=p.with_suffix('.new');temp.write_bytes(enc(v));temp.chmod(0o444);temp.replace(p)
+            with pim.company() as im,cold.peer(calls,ref['name'],raw) as port:
+                computer,device=w.enrolled(im,dict(tenant=rt.WORKSPACE,employee=rt.EMPLOYEE,host=rt.HOST));room=im.dm;native_reg=reg|dict(room=room,computer=computer,im_base=f'http://127.0.0.1:{im.port}');native=tenant_worker.Native(native_reg|dict(model_base=f'http://127.0.0.1:{port}/v1',device_token=device),rt.OWNER);origin=im.post(rt.OWNER,room,ask);need(native.last()==(origin,ask),'NATIVE_ORIGIN');scope={k:reg['target'][k] for k in ('tenant','workspace','employee','instance')}|dict(room=room);sid='de-'+H(enc([scope,origin]))[:24];owner=profile.fields['owner'];intent=dict(format='de-member-file-intent/1',scope=scope,profile=reg['digest'],owner=owner,computer=computer,origin=origin,question_sha256=H(ask.encode()),session=sid,file=ref);admin('intent.json',intent);admin('registration.json',native_reg);admin('binding.json',scope);emit('intent',dict(scope=scope,origin=origin,session=sid,file=ref,digest=H(enc(intent)),profile=reg['digest']));rt.mark('dsh_file_turn');
+                cmd=w.kernel_root()+['--ro-bind',str(svc),'/svc','--bind',str(work),'/work','--ro-bind',str(active),'/image','--ro-bind',str(mode_file),'/qa-mode','--ro-bind',str(inp),'/synthetic-input','--',*w.DROP,'/usr/bin/python3','-IB','/svc/runtime.py'];z=sp.run(cmd,input=enc(dict(port=port,session=sid)),capture_output=True,env=w.ENV,timeout=70,umask=0o022);v=json.loads(z.stdout);need(z.returncode==0 and v['sdk_exit']==0 and v['out']['ref']==ref and calls==['accepted'],'SEED');sdk_mid=v['message'];log=Path('dsh/sessions/--work--')/sid/'session.v4.jsonl';logdata=(work/log).read_bytes();need(native.last()==(origin,ask),'ORIGIN_DRIFT');reply,seq=native.post(origin,answer);rows=im.sql(room);need(rows==im.view(rt.OWNER,room) and [(r['id'],r['quote'],r['body']) for r in rows]==[(origin,None,ask),(reply,origin,answer)],'QUOTE');route='/api/de-retained-dm/'+room+'/'+origin;_,basis=im._api(rt.OWNER,route);need((basis['origin'],basis['reply'],basis['sequence'])==(origin,reply,seq),'IM_PROOF');now=int(time.time());grant=dict(format='de-dsh-file-read/1',scope=scope,session=sid,message=sdk_mid,grant_id='asset-'+nonce,issued=now-1,expires=now+230,active=True,log_sha256=H(logdata),file=ref);assoc=mf.bind_confirmed(json.loads((trust/'intent.json').read_bytes()),basis,grant,logdata,now);admin('association.json',assoc);admin('grant.json',grant);emit('confirmed',dict(association=assoc,intent_sha256=H((trust/'intent.json').read_bytes()),grant_sha256=H(enc(grant)),sdk_methods=v['methods'],source_sha256=H((work/v['out']['path'].removeprefix('/work/')).read_bytes()),log_sha256=H(logdata)));rt.mark('private_file_reads');canonical=Path('dsh/attachments/v1/file-objects')/h[:2]/h;alias=Path('dsh/attachments/v1/files')/h[:2]/h/ref['name'];need((work/canonical).samefile(work/alias),'SOURCE_OBJECT')
+                for rel in (log,canonical,alias):
+                    to=copy/rel;to.parent.mkdir(parents=True,exist_ok=True)
+                    if rel==alias:os.link(copy/canonical,to)
+                    else:shutil.copyfile(work/rel,to)
+                    to.chmod(0o444)
+                for p in [copy,*[x for x in copy.rglob('*') if x.is_dir()]]:p.chmod(0o755)
+                wire=im._directory/'home/read-wire';wire_rows=lambda:[json.loads(x) for x in wire.read_bytes().splitlines()];results={};req=dict(room=room,origin=origin,attachmentId=ref['attachmentId']);
+                def read(label,actor,statuses,allowed=False,**kwargs):
+                    before=len(wire_rows());args=w.kernel_root()+['--ro-bind',str(svc),'/svc','--ro-bind',str(copy),'/copy','--ro-bind',str(slot),'/profile-slot','--ro-bind',str(trust),'/seat','--ro-bind',str(rt.seats.NODE),'/node','--',*w.DROP,'/usr/bin/python3','-IB','/svc/member_file.py'];z=sp.run(args,input=enc(req|kwargs|dict(member_session=im._tokens[actor])),capture_output=True,timeout=24,env=w.ENV,umask=0o022);observed=wire_rows()[before:];results[label]=dict(exit=z.returncode,bytes=len(z.stdout),sha256=H(z.stdout) if z.stdout else None,wire=observed);emit('reads',results);need(z.returncode==(0 if allowed else 2) and z.stdout==(raw if allowed else b'') and not z.stderr,'RELEASE_'+label.upper());need(observed==[['GET',route,n] for n in statuses],'WIRE_'+label.upper())
+                read('owner',owner,[200,200],True);read('peer','A-peer',[404]);read('other_room',owner,[],room=im.group);read('reply_is_not_origin',owner,[],origin=reply);read('other_file',owner,[],attachmentId='sha256:'+H(b'other'));admin('grant.json',grant|dict(active=False));status,_=im._api(owner,route);need(status==200,'TEXT_STILL_VALID');read('text_without_file_grant',owner,[]);admin('grant.json',grant);rt.mark('member_revoked');need(rt.g_im._people._Company.remove_owner(im)==200,'REVOKE');read('revoked_with_live_file_grant',owner,[403]);need(rows==im.sql(room) and calls==['accepted'] and H((copy/alias).read_bytes())==h and H((work/log).read_bytes())==H(logdata) and json.loads((trust/'grant.json').read_bytes())==grant,'PRESERVATION');emit('post',dict(wire=wire_rows(),room_rows=len(rows),text_ok_during_file_denial=status,current_file_grant=True,copy_sha256=h,archive_sha256=rt.ARCHIVE_SHA))
+        need(not root.exists(),'CLEANUP');rt.mark('private_state_removed');rt.emit('result',dict(status='PASS',authorized=1,refused=6,read_model_calls=0,read_posts=0,formal_release=False))
+    finally:emit('scripted_requests',calls)
+if __name__=='__main__':
+    try:main(*sys.argv[1:])
+    except Exception as e:rt.emit('error',dict(stage=rt.phase,code=rt.safe_code(e),sites=[f'{Path(x.filename).name}:{x.lineno}' for x in traceback.extract_tb(e.__traceback__)[-6:]]));sys.exit(2)

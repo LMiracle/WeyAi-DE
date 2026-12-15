@@ -1,0 +1,114 @@
+diff --git a/server/src/index.ts b/server/src/index.ts
+--- a/server/src/index.ts
++++ b/server/src/index.ts
+@@ -8,6 +8,7 @@
+ import { verifySchemaWithBootRetry } from './db/schema-version.js'
+ import { seedIfEmpty } from './seed.js'
+ import { api } from './api/router.js'
++import { mountLocalChatFiles } from './attachments/local-chat-access.js'
+ import { storage, UPLOAD_DIR } from './storage.js'
+ import { attachWebSocket, resetHumanPresenceOnBoot } from './ws.js'
+ import { bootDocumentBus } from './documents/rooms.js'
+@@ -109,21 +110,7 @@
+   app.use('/webhooks/email', inboundEmailRouter)
+ 
+   if (storage.mode === 'local') {
+-    app.use('/uploads', express.static(UPLOAD_DIR, {
+-      fallthrough: false,
+-      maxAge: '1h',
+-      setHeaders: (res, filePath) => {
+-        // Uploads are served from the app origin in local-storage mode, so a
+-        // file the browser renders as active content (HTML/SVG/XML) would run
+-        // with the app's origin and could read the localStorage session token.
+-        // Never let the browser sniff a type, and force everything that isn't
+-        // a previewable raster image to download instead of render.
+-        res.setHeader('X-Content-Type-Options', 'nosniff')
+-        const ext = filePath.slice(filePath.lastIndexOf('.') + 1).toLowerCase()
+-        const inlineOk = ext === 'png' || ext === 'jpg' || ext === 'jpeg' || ext === 'webp' || ext === 'gif'
+-        if (!inlineOk) res.setHeader('Content-Disposition', 'attachment')
+-      },
+-    }))
++    mountLocalChatFiles(app)
+   }
+   app.use((req, res, next) => {
+     const t = Date.now()
+diff --git a/server/src/api/router.ts b/server/src/api/router.ts
+--- a/server/src/api/router.ts
++++ b/server/src/api/router.ts
+@@ -63,6 +63,7 @@
+ import { getEngineUpdate, reportEngineUpdate, startEngineUpdate } from '../agents/computer/engine-update.js'
+ import { companyTier } from '../tier.js'
+ import { createShippingRouter } from './shipping-router.js'
++import { canReadLocalChatFile } from '../attachments/local-chat-access.js'
+ import { grantAttachment, hasAttachmentGrant, isGrantableAttachmentKey } from '../attachments/grants.js'
+ import {
+   findIdempotentCreate, IdempotencyConflictError,
+@@ -624,11 +625,15 @@
+ })
+ 
+ api.post('/uploads/refresh-url', safe(async (req, res) => {
+-  const { companyId: tenant } = await requireCompany(req)
++  const { companyId: tenant, userId } = await requireCompany(req)
+   const url = String(req.body?.url ?? '').trim()
+   const requestedKey = String(req.body?.key ?? '').trim()
+   const key = normalizeStorageKey(requestedKey) ?? (url ? storageKeyFromPublicUrl(url) : null)
+   if (!key) throw new HttpError(400, 'not a Cumora storage URL')
++  if (storage.mode==='local') {
++    res.setHeader('Cache-Control','private, no-store')
++    if (!(await canReadLocalChatFile(userId,tenant,key))) { res.status(404).json({code:'DE_ATTACHMENT_NOT_AVAILABLE'}); return }
++  }
+   if (!isGrantableAttachmentKey(key) || !(await hasAttachmentGrant(pool, tenant, key))) {
+     throw new HttpError(403, 'attachment is not granted to this workspace')
+   }
+diff --git a/server/src/attachments/local-chat-access.ts b/server/src/attachments/local-chat-access.ts
+new file mode 100644
+--- /dev/null
++++ b/server/src/attachments/local-chat-access.ts
+@@ -0,0 +1,47 @@
++// Local-chat pilot: an object address identifies bytes, not a right to read them.
++import type { Express, Request, Response } from 'express'
++import { join } from 'node:path'
++import { pool } from '../db/pool.js'
++import { authMiddleware, type AuthedRequest } from '../auth.js'
++import { UPLOAD_DIR } from '../storage.js'
++
++const chatKey = /^attachments\/[a-f0-9]{32}\.[a-z0-9]{1,8}$/
++const hidden = (res: Response) => res.status(404).json({ code: 'DE_ATTACHMENT_NOT_AVAILABLE' })
++
++// Resolve only persisted, currently readable chat messages, not a guess from URL or uploader.
++// Multiple references: one independently readable reference is sufficient to read the same bytes.
++export async function canReadLocalChatFile(user: string, tenant: string, key: string): Promise<boolean> {
++  if (!user || !tenant || !chatKey.test(key)) return false
++  const r = await pool.query(`SELECT 1 FROM company_members t
++    JOIN participants p ON p.company_id=t.company_id AND p.id=t.user_id AND p.kind='human' AND p.departed_at IS NULL
++    JOIN conversation_members cm ON cm.company_id=p.company_id AND cm.participant_id=p.id
++    JOIN conversations c ON c.company_id=cm.company_id AND c.id=cm.conversation_id AND c.kind IN ('group','direct')
++    JOIN messages m ON m.company_id=c.company_id AND m.conversation_id=c.id AND m.created_at>=cm.joined_at
++    JOIN attachment_grants g ON g.company_id=m.company_id AND g.storage_key=$3 AND g.status='active'
++    WHERE t.company_id=$1 AND t.user_id=$2 AND m.kind='text' AND m.tool IS NULL AND m.delivery_recipient_id IS NULL
++      AND ((m.attachments @> jsonb_build_array(jsonb_build_object('key',$3::text))) OR
++        ((m.attachments IS NULL OR m.attachments='[]'::jsonb) AND m.attachment->>'key'=$3)) LIMIT 1`, [tenant,user,key])
++  return r.rowCount===1
++}
++
++export function mountLocalChatFiles(app: Express) {
++  // No fallback to a whole-directory static server. Metadata and mail need their own policy.
++  app.use('/uploads', authMiddleware as never, async (req: Request & AuthedRequest,res: Response) => {
++    res.setHeader('Cache-Control','private, no-store')
++    res.setHeader('X-Content-Type-Options','nosniff')
++    res.vary('Authorization'); res.vary('X-Company-Id'); res.vary('X-Session-Token')
++    if (req.method!=='GET' && req.method!=='HEAD') { hidden(res); return }
++    const key=req.path.slice(1)
++    // Only raster avatar files, authorized by the product's separate public-avatar policy.
++    const avatar=/^avatars\/[A-Za-z0-9_-]+\.(?:png|jpe?g|gif|webp)$/.test(key)
++    if (!avatar) {
++      const tenant=req.get('X-Company-Id'), user=req.authUserId
++      if (!tenant || !user || !chatKey.test(key) || !(await canReadLocalChatFile(user,tenant,key))) { hidden(res); return }
++    }
++    if (!/\.(?:png|jpe?g|gif|webp)$/.test(key)) res.setHeader('Content-Disposition','attachment')
++    res.sendFile(join(UPLOAD_DIR,key),{cacheControl:false,acceptRanges:false,lastModified:false,dotfiles:'deny'},err=>{
++      if (err && !res.headersSent) hidden(res)
++      else if (err) res.destroy()
++    })
++  })
++}

@@ -1,0 +1,52 @@
+diff --git a/server/src/agents/runtime/server.ts b/server/src/agents/runtime/server.ts
+--- a/server/src/agents/runtime/server.ts
++++ b/server/src/agents/runtime/server.ts
+@@ -171,4 +171,48 @@
+     assignment: claims.assignmentId, group: room, member: true })
++}))
++
++// Downstream pilot: one authenticated group, a fresh tail or one strictly later row.
++// No read markers, quotes, attachments, other rooms, or human member directory.
++runtimeRouter.get('/de-group-events/:room/:cursor', withAgent(async (c, req, res) => {
++  const room = req.params.room, cursor = req.params.cursor
++  res.setHeader('Cache-Control', 'no-store')
++  if (typeof room !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(room) ||
++      typeof cursor !== 'string' || (cursor !== 'tail' && (!/^(0|[1-9][0-9]{0,9})$/.test(cursor) || Number(cursor)>2147483647)) || Object.keys(req.query).length) {
++    res.status(400).json({ error: 'invalid observation' }); return
++  }
++  const after = cursor === 'tail' ? null : Number(cursor)
++  // Placement, observer membership, author membership and candidate agents all use one snapshot.
++  const result = await pool.query(
++    `WITH seat AS MATERIALIZED (
++       SELECT g.company_id, g.id FROM participants p
++         JOIN computers d ON d.company_id=p.company_id AND d.id=p.computer_id AND d.revoked_at IS NULL
++         JOIN conversation_members cm ON cm.company_id=p.company_id AND cm.participant_id=p.id
++         JOIN conversations g ON g.company_id=cm.company_id AND g.id=cm.conversation_id
++        WHERE p.company_id=$1 AND p.id=$2 AND p.computer_id=$3 AND p.runtime_assignment_id=$4
++          AND p.kind='agent' AND p.departed_at IS NULL AND g.kind='group' AND g.id=$5
++     ) SELECT CASE WHEN $6::int IS NULL THEN
++         (SELECT COALESCE(MAX(sequence),0) FROM messages WHERE company_id=s.company_id AND conversation_id=s.id)
++         ELSE COALESCE(m.sequence,$6) END AS next,
++       m.id,m.sequence,m.author_id,
++       CASE WHEN m.kind='text' AND m.tool IS NULL AND m.poll IS NULL AND m.attachment IS NULL
++              AND (m.attachments IS NULL OR m.attachments='[]'::jsonb) AND m.quoted_message_id IS NULL
++              AND m.delivery_recipient_id IS NULL AND octet_length(m.body) BETWEEN 1 AND 4000
++              AND EXISTS (SELECT 1 FROM conversation_members cm JOIN participants author ON author.company_id=cm.company_id AND author.id=cm.participant_id
++                           WHERE cm.company_id=s.company_id AND cm.conversation_id=s.id AND author.id=m.author_id AND author.kind='human' AND author.departed_at IS NULL)
++         THEN m.body END AS body,
++       CASE WHEN m.id IS NOT NULL THEN ARRAY(SELECT p.id FROM conversation_members cm JOIN participants p ON p.company_id=cm.company_id AND p.id=cm.participant_id
++          WHERE cm.company_id=s.company_id AND cm.conversation_id=s.id AND p.kind='agent' AND p.departed_at IS NULL ORDER BY p.id LIMIT 129) END AS agents
++       FROM seat s LEFT JOIN LATERAL (SELECT msg.* FROM messages msg WHERE $6::int IS NOT NULL AND msg.company_id=s.company_id AND msg.conversation_id=s.id
++          AND msg.sequence>$6 ORDER BY msg.sequence LIMIT 1) m ON true`,
++    [c.companyId,c.sub,c.computerId,c.assignmentId,room,after],
++  )
++  if (result.rowCount !== 1) { res.status(404).json({ error:'group not observed' }); return }
++  const row=result.rows[0], base={workspace:c.companyId,employee:c.sub,computer:c.computerId,assignment:c.assignmentId,group:room,next:row.next}
++  if (after === null) { res.json(base); return }
++  if (row.id === null) { res.json({...base,message:null}); return }
++  if (row.sequence !== after+1 || row.agents.length>128) { res.status(409).json({error:'observation invalidated'}); return }
++  const key={id:row.id,sequence:row.sequence}
++  res.json({...base,message:row.body===null?{...key,skip:true}:{...key,author:row.author_id,body:row.body,agents:row.agents}})
+ }))
+ 
+ // ─── wake stream: server pushes events to the agent's long-running pod ─

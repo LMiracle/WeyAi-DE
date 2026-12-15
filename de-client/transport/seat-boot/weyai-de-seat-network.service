@@ -1,0 +1,21 @@
+[Unit]
+Description=Prepare the enrolled WeyAi-DE seat network (direct IPv4 pilot)
+DefaultDependencies=no
+After=local-fs.target
+Before=weyai-de-im-link.socket weyai-de-im-link.service weyai-de-worker.service shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=/usr/bin/python3 -IB /usr/libexec/weyai-de-host/publish.py verify
+ExecStart=/usr/bin/python3 -IB /usr/libexec/weyai-de-seat/prepare.py
+TimeoutStartSec=65
+User=root
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_NET_ADMIN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH
+LimitCORE=0
+StandardOutput=null
+# No private mount namespace: the manager must see the two newly bound handles.
+# Not independently enabled; consumers require this unit after an explicit seat opt-in.

@@ -1,0 +1,17 @@
+"""Only reconcile the new recovery receipts. Does not open the seat or contact IM."""
+from pathlib import Path
+from hashlib import file_digest
+from collections import Counter
+import json
+here=Path(__file__).resolve().parent;root=here.parents[2];L=lambda p:json.loads(p.read_bytes());idx=L(here/'review-input.json');defs=L(root/'qa/verification/gates.json')
+def H(p):
+    with p.open('rb') as f:return file_digest(f,'sha256').hexdigest()
+def gate(rel,status):
+    p=root/rel;s=L(p/'start.json');r=L(p/'result.json');assert r['start_sha256']==H(p/'start.json') and r['fingerprint']==s['fingerprint']==p.name and r['id']==s['id']==p.parent.name;assert r['status']==status and r['exit_code']==int(status=='FAIL');assert Counter(i['case'].split('.')[-1] for i in r['items'])==Counter(s['identity']['gate']['cases']);
+    if status=='PASS':assert s['identity']['gate']==defs[s['id']] and all(i['status']=='PASS' for i in r['items']) and all(H(root/f)==sha for f,sha in s['identity']['inputs'].items())
+    return len(r['items'])
+red=gate(idx['contract_red'],'FAIL');contract=gate(idx['contract'],'PASS');gate(idx['native_first'],'FAIL');g=gate(idx['native'],'PASS');reg=sum(gate(p,'PASS') for p in idx['regressions']);scenes=[]
+for key in ('native_first','native'):
+    m=L(root/idx[key]/'scene.json');p=root/m['path'];v=L(p);assert H(p)==m['sha256'] and v['sources_unchanged'] and m['cleanup'] and v['cleanup_verified'];scenes.append(v)
+f,v=scenes;assert f['scope_exit']==2 and f['error']['code']=='WIRE_FIRST' and f['phases'][-1]=='bind_at_tail';assert v['scope_exit']==m['exit_code']==0 and m['error'] is None and v['phases'][-1]=='private_state_removed';o=v['observations']['resume'];st=o['steps'];assert o['same_file'] and o['rejoined'] and o['worker_processes']==6 and len(set(o['rosters']))==3;assert [r['case'] for r in st]==['first','allowed','no_duplicate','foreign_binding','removed','rejoined_old_position'];assert [r['state'] for r in st]==['initialized','history','caught_up','unavailable','unavailable','unavailable'] and [r['child_exit'] for r in st]==[0,0,0,2,2,2];pref=['assignment:200','identity:200'];assert [r['wire'] for r in st]==[pref+['resume_tail:200'],pref+['resume_next:200'],pref+['resume_next:200'],[],pref+['resume_next:404'],pref+['resume_next:404']];assert [r['position'][2] for r in st]==[1,2,2,2,2,2] and len({r['position'][0] for r in st})==1 and {r['position'][1] for r in st}=={o['rosters'][0]};assert [r[1:] for r in o['sql']]==[[i,'A-backup'] for i in (1,2,3)];assert [r['message_id'] for r in st]==[None,o['sql'][1][0],None,None,None,None] and st[1]['body_sha256']==o['catchup_sha256'];assert v['result']=={'status':'PASS','human_posts':3,'history_delivered':1,'employee_posts':0,'model_calls':0,'tools':0,'formal_release':False}
+p=root/idx['historical'];h=L(p);a=p.parent/h['sourceReceipt'];assert H(a)==h['sha256'] and h['releaseGate']=='NOT_RUN';e=next(x for x in L(a)['events'] if x.get('tag')=='visibility');assert e['peerPost']['history']==404 and e['peerPost']['searchHits']==0 and not e['peerPost']['wsSensitive'];print(json.dumps(dict(mode='offline_no_replay',contract_cases=contract,native_cases=g,regression_cases=reg,native_attempts=len(scenes),native_initial_exit=f['scope_exit'],final_human_posts=3,final_history_delivered=1,final_reader_processes=6,final_employee_posts=0,model_calls=0,tools=0,prior_visibility_replayed=False,all_private_scopes_clean=True,formal_release=False,scene=m['path'],scene_sha256=m['sha256'])))

@@ -1,0 +1,15 @@
+{
+  "name": "Cumora",
+  "repository": "https://github.com/yetone/cumora.git",
+  "tag": "v0.18.10",
+  "tagObject": "edce1cdfd13897cb9b9b28711e5dc26fef6d7fd1",
+  "tagSignature": "unsigned",
+  "commit": "c9dab4ae53ef2f8169cbbbf11977f0900ab54c0b",
+  "tree": "7ffc5160acacd2a3156fc7e62e8955925fb72fab",
+  "packageLockBlob": "39fdc60f043d58a6ecfb8dcbdf0ab7674d7cba72",
+  "packageLockSha256": "fab1d7443a7b97869415b280b7c53296a52d9efeed7f7a20ea27fb8fcdef2c72",
+  "patches": [],
+  "build": "Linux x64; fixed source executed via pinned tsx 4.21.0, no full desktop build",
+  "sourceReceipt": "qa/evidence/m0-im/source-receipt.json",
+  "dependencyReceipt": "qa/evidence/m0-im/npm-receipt.json"
+}

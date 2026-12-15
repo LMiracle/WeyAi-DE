@@ -1,0 +1,127 @@
+name: weyai-de-lab-r1
+
+x-boundary: &boundary
+  platform: linux/amd64
+  pull_policy: never
+  network_mode: none
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  pids_limit: 64
+  mem_limit: 1200m
+  cpus: 2
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,mode=1777,size=96m
+    - /var/lib/mysql:rw,noexec,nosuid,nodev,size=1m
+
+x-base: &base docker.1ms.run/library/mysql@sha256:d58ac93387f644e4e040c636b8f50494e78e5afc27ca0a87348b2f577da2b7ff
+x-lab: &lab
+  type: bind
+  source: .
+  target: /lab
+  read_only: true
+  bind: {create_host_path: false}
+x-registered: &registration
+  type: bind
+  source: ../../../qa/evidence/verify13-bundle-20261208T145408Z-2b6a14/registration/seat.json
+  target: /input/registration.json
+  read_only: true
+  bind: {create_host_path: false}
+x-runtime-key: &runtime-key
+  <<: *registration
+  source: ../../../qa/evidence/verify13-bundle-20261208T145408Z-2b6a14/registration/local-test-root.der
+  target: /input/runtime.der
+x-employee-key: &employee-key
+  <<: *registration
+  source: ../../../qa/evidence/verify13-installed-211004c2b9c85815/layer/root.der
+  target: /input/employee.der
+
+services:
+  release-init:
+    <<: *boundary
+    image: *base
+    user: '0:0'
+    cap_add: [CHOWN, FOWNER, DAC_OVERRIDE]
+    restart: 'no'
+    entrypoint: [/usr/bin/python3, -I, -B, /lab/initialize.py]
+    volumes:
+      - release:/seat
+      - release-state:/state
+      - release-channel:/channel
+      - release-catalog:/catalog
+      - release-trust:/trusted
+      - *lab
+      - *registration
+      - *runtime-key
+      - *employee-key
+      - <<: *registration
+        source: ../../../de-server/release/receiver.py
+        target: /input/receiver.py
+      - <<: *registration
+        source: ../../../de-client/distribution/install.py
+        target: /input/install.py
+      - <<: *registration
+        source: ../../../de-client/distribution/employee_release.py
+        target: /input/employee_release.py
+      - <<: *registration
+        source: ../../../qa/evidence/verify13-bundle-20261208T145408Z-2b6a14/artifact/candidate.zip
+        target: /input/runtime.zip
+      - <<: *registration
+        source: ../../../qa/evidence/verify13-installed-211004c2b9c85815/layer/employee.zip
+        target: /input/employee.zip
+      - <<: *registration
+        source: ../../../qa/evidence/t05-web-20261208-004831/attempt1/web.sqlite
+        target: /input/t05.sqlite
+  release-target:
+    <<: *boundary
+    image: *base
+    hostname: A-test-linux
+    user: '65534:65534'
+    depends_on:
+      release-init: {condition: service_completed_successfully}
+    restart: unless-stopped
+    entrypoint: [/usr/bin/python3, -I, -B, /lab/transport.py, receive]
+    healthcheck:
+      test: [CMD, /usr/bin/python3, -I, -B, /lab/transport.py, ready]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+    volumes:
+      - release:/seat
+      - release-channel:/channel
+      - release-trust:/trusted:ro
+      - *lab
+  server:
+    <<: *boundary
+    image: weyai-de-lab-r1-release-server:local
+    build:
+      context: .
+      dockerfile: Server.Dockerfile
+    user: '65533:65534'
+    depends_on:
+      release-target: {condition: service_healthy}
+    restart: unless-stopped
+    entrypoint: [/usr/bin/python3, -I, -B, /lab/server.py, serve]
+    healthcheck:
+      test: [CMD, /usr/bin/python3, -I, -B, /lab/server.py, health]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+    volumes:
+      - release-state:/state
+      - release-channel:/channel:ro
+      - release-catalog:/catalog:ro
+      - release-trust:/trusted:ro
+      - *lab
+      - <<: *registration
+        source: ../../../de-server/release
+        target: /product
+
+volumes:
+  release:
+    name: weyai-de-lab-r1-release
+    external: true
+  release-state: {}
+  release-channel: {}
+  release-catalog: {}
+  release-trust: {}

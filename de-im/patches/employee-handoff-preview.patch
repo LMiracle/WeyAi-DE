@@ -1,0 +1,14 @@
+diff --git a/server/src/api/router.ts b/server/src/api/router.ts
+--- a/server/src/api/router.ts
++++ b/server/src/api/router.ts
+@@ -1216,3 +1216,10 @@
++// Read-only input to an operator-provisioned handoff preview. Do not issue an intent here.
++api.get('/de-handoff-placement/:employee',safe(async(req,res)=>{
++  const {companyId}=await requireCompanyRole(req,OWNER_ONLY);res.setHeader('Cache-Control','private, no-store')
++  const employee=req.params.employee;if(typeof employee!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/.test(employee)||Object.keys(req.query).length){res.status(400).json({error:'invalid employee'});return}
++  const r=await pool.query(`SELECT p.computer_id AS device,p.runtime_assignment_id AS assignment FROM participants p JOIN computers d ON d.id=p.computer_id AND d.company_id=p.company_id AND d.revoked_at IS NULL WHERE p.id=$1 AND p.company_id=$2 AND p.kind='agent' AND p.departed_at IS NULL`,[employee,companyId]);if(r.rowCount!==1){res.status(404).json({error:'placement unavailable'});return}res.json(r.rows[0])
++}))
++
+ // Optional DE control bridge: workspace owner and the independently pinned lease signer are both required.
+ api.post('/de-handoffs', safe(async(req,res)=>{
+   const {companyId}=await requireCompanyRole(req,OWNER_ONLY);res.setHeader('Cache-Control','private, no-store');const b=parseHandoff(req.body,companyId)

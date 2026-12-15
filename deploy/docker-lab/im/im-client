@@ -1,0 +1,24 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+export PATH=/usr/bin:/bin HOME=/state/app LANG=C.UTF-8
+as_im=()
+if [[ $EUID == 0 ]]; then
+  as_im=(setpriv --reuid=11001 --regid=11001 --clear-groups --no-new-privs)
+fi
+case ${1:-} in
+  pair)
+    [[ $# == 1 && ! -t 1 && -p /dev/stdout ]] || { printf '%s\n' 'pair requires a private stdout pipe (exec -T)' >&2; exit 2; }
+    exec "${as_im[@]}" flock -x -w 15 /state/app/pair.lock /usr/bin/node /lab/client.mjs pair
+    ;;
+  audit)
+    [[ $# == 1 ]] || exit 2
+    exec "${as_im[@]}" env -i PATH=/usr/bin:/bin LANG=C.UTF-8 \
+      /usr/lib/postgresql/16/bin/psql -XqAt -h /run/im -U im -d im_test -v ON_ERROR_STOP=1 -f /lab/audit.sql
+    ;;
+  health)
+    [[ $# == 1 ]] || exit 2
+    exec "${as_im[@]}" /usr/bin/node /lab/client.mjs health
+    ;;
+  *) exec "${as_im[@]}" /usr/bin/node /lab/client.mjs "$@" ;;
+esac

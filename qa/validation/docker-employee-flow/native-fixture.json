@@ -1,0 +1,264 @@
+{
+  "mode": "scene-only",
+  "stage": "done",
+  "status": "PASS_SCENE_ONLY",
+  "external_calls": 0,
+  "run": "weyde-qa-e9974a3d3991c5f1206dcbc8",
+  "engine": "9ea36c63-1883-4e6c-88d3-7a3f2bc62daa",
+  "context": "desktop-linux",
+  "native_im": {
+    "container": "8369d27e7f46b108121a03f49720ed20c8797ff7cfb8f3c5aa2f28389e206145",
+    "health": {
+      "ok": true,
+      "postgres": true,
+      "redis": true
+    },
+    "anonymous": {
+      "ok": true,
+      "human": 401,
+      "device": 401,
+      "runtime": 401
+    }
+  },
+  "relay": "0806c371fa0e77c403780ec4a5a333c12e8ecd488b2010b80cf4f6055c59aae5",
+  "prepaired": {
+    "device": {
+      "id": "comp-08c62fdd-47a",
+      "kind": "local",
+      "name": "weyai-de-lab-r1-relay",
+      "owner": "test-owner",
+      "status": "online",
+      "paired_at": "2026-12-12T13:41:50.737085+00:00",
+      "revoked_at": null,
+      "daemon_version": null,
+      "last_heartbeat": "2026-12-12T13:41:50.773595+00:00"
+    },
+    "assignment": {
+      "agent": "A-sales",
+      "engine": "claude",
+      "computer": "comp-08c62fdd-47a",
+      "assignment_generation": "98ff3ab4-f9a2-43c3-9611-529d43343be4"
+    },
+    "db_now": "2026-12-12T13:41:53.619067+00:00"
+  },
+  "model": {
+    "accepted": 0,
+    "rejected": 0,
+    "requests": 0
+  },
+  "room": "direct-A-sales-a74400",
+  "native_ws": {
+    "status": 101
+  },
+  "native_member_history": [],
+  "cleanup": {
+    "initial": {
+      "16b38d12edbe3643eb0642684ea1f4e03f84f68b8372c2600e346271faee1dfa": [
+        "running",
+        "2026-12-12T03:14:26.133199543Z",
+        "none"
+      ],
+      "d887256041fe67a87cd18320e8ea3a336189e68c96ccbc18d6ea685e697f86e2": [
+        "running",
+        "2026-12-12T03:14:25.547592409Z",
+        "none"
+      ],
+      "13315fe4af2ae6065cebf97c496a2c0b2878600c1343f0d0d4ea96bbbca3b3b9": [
+        "running",
+        "2026-12-12T03:13:53.322694596Z",
+        "none"
+      ],
+      "df1a397fce8e23aa4a1c233e7528a857f594439bebb5958bb0c7f414252d1daa": [
+        "running",
+        "2026-12-12T12:05:53.180796616Z",
+        "healthy"
+      ],
+      "3ee16e303fcde74d55b6ef152735c44c6b218ae3cd2509e266ee34d96b79927a": [
+        "running",
+        "2026-12-12T02:04:05.718549363Z",
+        "healthy"
+      ],
+      "47627b5260ed89c3b5c6205c1eb086add94d781b03f749c2fc7ab2b3807e3142": [
+        "running",
+        "2026-12-12T02:04:05.811617325Z",
+        "healthy"
+      ],
+      "c170f7e0ff96d23488385d417b56c3bfa22d4d6c630ff8c4a888e4268f635356": [
+        "running",
+        "2026-12-12T02:04:05.791687368Z",
+        "healthy"
+      ],
+      "fe27634f430824e49555382c61c53b7563edd5fbea5dc8bf158c77a9b417d23b": [
+        "running",
+        "2026-12-12T02:04:05.841678259Z",
+        "healthy"
+      ],
+      "5c7a1138cab64b182024d12dc7b372686d248eda71efaeba5241b74e4eb1a753": [
+        "exited",
+        "2026-12-09T16:20:12.021870862Z",
+        "none"
+      ],
+      "6c57f3514110d8ce641e94893cb056168007065a4f7fc29bf27407d310839c9f": [
+        "running",
+        "2026-12-12T02:04:05.863047758Z",
+        "healthy"
+      ],
+      "de6d5aa2bf7a3a5d48f3d9845c635c60fbe4480f0db89ae5503e7c4fbfbdbd68": [
+        "exited",
+        "2026-12-04T17:14:35.769290359Z",
+        "none"
+      ],
+      "524b1c08af242a2c8a69e99d52dbaae4082bf8ec21ff7b71fca26c68e2796b61": [
+        "exited",
+        "2026-12-04T17:14:35.578794381Z",
+        "none"
+      ],
+      "7f7b8ec1d58673e0c96c380e3a10d21e7c571dd4944e5cdf924027e626ae6f7f": [
+        "running",
+        "2026-12-12T02:04:05.852860807Z",
+        "none"
+      ],
+      "5cf4efe0e921522de04da3a3a96b07ddb49ee0ab9228ab2c60a272d7ef65e03c": [
+        "running",
+        "2026-12-12T02:04:08.930952303Z",
+        "none"
+      ],
+      "6911e8ae17f80d3ef6bbe678c891004e451014d06c6952988d4a88c5485bcfc5": [
+        "running",
+        "2026-12-12T02:04:05.700015985Z",
+        "healthy"
+      ],
+      "928a6ed7bc8e4e0744c5bb8e881697794ebefa8abae0b94603c3685d3057f609": [
+        "running",
+        "2026-12-12T02:04:05.821702666Z",
+        "healthy"
+      ],
+      "98b17814ebc36cc90580d34d37ec88c75ecb53e9a907bb97404a3f429f262f48": [
+        "running",
+        "2026-12-12T02:04:05.834655451Z",
+        "healthy"
+      ],
+      "7293cdb56fa442f81005be63e7c115565af6fb30d7f3d7c1c44273a7107ed75d": [
+        "running",
+        "2026-12-12T02:04:05.781270958Z",
+        "healthy"
+      ],
+      "f3cb3c43d505bebb03a6ce023c3ab0d3891365f15892ecd663f71a660fd3557f": [
+        "running",
+        "2026-12-12T02:04:05.828794217Z",
+        "healthy"
+      ],
+      "dc3a6644304aa4bebd43bcb11332d776f0f15556d90c410699ac6f566ae378c2": [
+        "running",
+        "2026-12-12T02:04:05.691560494Z",
+        "none"
+      ]
+    },
+    "final": {
+      "16b38d12edbe3643eb0642684ea1f4e03f84f68b8372c2600e346271faee1dfa": [
+        "running",
+        "2026-12-12T03:14:26.133199543Z",
+        "none"
+      ],
+      "d887256041fe67a87cd18320e8ea3a336189e68c96ccbc18d6ea685e697f86e2": [
+        "running",
+        "2026-12-12T03:14:25.547592409Z",
+        "none"
+      ],
+      "13315fe4af2ae6065cebf97c496a2c0b2878600c1343f0d0d4ea96bbbca3b3b9": [
+        "running",
+        "2026-12-12T03:13:53.322694596Z",
+        "none"
+      ],
+      "df1a397fce8e23aa4a1c233e7528a857f594439bebb5958bb0c7f414252d1daa": [
+        "running",
+        "2026-12-12T12:05:53.180796616Z",
+        "healthy"
+      ],
+      "3ee16e303fcde74d55b6ef152735c44c6b218ae3cd2509e266ee34d96b79927a": [
+        "running",
+        "2026-12-12T02:04:05.718549363Z",
+        "healthy"
+      ],
+      "47627b5260ed89c3b5c6205c1eb086add94d781b03f749c2fc7ab2b3807e3142": [
+        "running",
+        "2026-12-12T02:04:05.811617325Z",
+        "healthy"
+      ],
+      "c170f7e0ff96d23488385d417b56c3bfa22d4d6c630ff8c4a888e4268f635356": [
+        "running",
+        "2026-12-12T02:04:05.791687368Z",
+        "healthy"
+      ],
+      "fe27634f430824e49555382c61c53b7563edd5fbea5dc8bf158c77a9b417d23b": [
+        "running",
+        "2026-12-12T02:04:05.841678259Z",
+        "healthy"
+      ],
+      "5c7a1138cab64b182024d12dc7b372686d248eda71efaeba5241b74e4eb1a753": [
+        "exited",
+        "2026-12-09T16:20:12.021870862Z",
+        "none"
+      ],
+      "6c57f3514110d8ce641e94893cb056168007065a4f7fc29bf27407d310839c9f": [
+        "running",
+        "2026-12-12T02:04:05.863047758Z",
+        "healthy"
+      ],
+      "de6d5aa2bf7a3a5d48f3d9845c635c60fbe4480f0db89ae5503e7c4fbfbdbd68": [
+        "exited",
+        "2026-12-04T17:14:35.769290359Z",
+        "none"
+      ],
+      "524b1c08af242a2c8a69e99d52dbaae4082bf8ec21ff7b71fca26c68e2796b61": [
+        "exited",
+        "2026-12-04T17:14:35.578794381Z",
+        "none"
+      ],
+      "7f7b8ec1d58673e0c96c380e3a10d21e7c571dd4944e5cdf924027e626ae6f7f": [
+        "running",
+        "2026-12-12T02:04:05.852860807Z",
+        "none"
+      ],
+      "5cf4efe0e921522de04da3a3a96b07ddb49ee0ab9228ab2c60a272d7ef65e03c": [
+        "running",
+        "2026-12-12T02:04:08.930952303Z",
+        "none"
+      ],
+      "6911e8ae17f80d3ef6bbe678c891004e451014d06c6952988d4a88c5485bcfc5": [
+        "running",
+        "2026-12-12T02:04:05.700015985Z",
+        "healthy"
+      ],
+      "928a6ed7bc8e4e0744c5bb8e881697794ebefa8abae0b94603c3685d3057f609": [
+        "running",
+        "2026-12-12T02:04:05.821702666Z",
+        "healthy"
+      ],
+      "98b17814ebc36cc90580d34d37ec88c75ecb53e9a907bb97404a3f429f262f48": [
+        "running",
+        "2026-12-12T02:04:05.834655451Z",
+        "healthy"
+      ],
+      "7293cdb56fa442f81005be63e7c115565af6fb30d7f3d7c1c44273a7107ed75d": [
+        "running",
+        "2026-12-12T02:04:05.781270958Z",
+        "healthy"
+      ],
+      "f3cb3c43d505bebb03a6ce023c3ab0d3891365f15892ecd663f71a660fd3557f": [
+        "running",
+        "2026-12-12T02:04:05.828794217Z",
+        "healthy"
+      ],
+      "dc3a6644304aa4bebd43bcb11332d776f0f15556d90c410699ac6f566ae378c2": [
+        "running",
+        "2026-12-12T02:04:05.691560494Z",
+        "none"
+      ]
+    },
+    "shared_unchanged": true,
+    "shared_volume_ids_unchanged": true,
+    "remaining_labeled": [],
+    "cleanup_failures": []
+  }
+}

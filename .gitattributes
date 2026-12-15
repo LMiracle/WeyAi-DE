@@ -1,0 +1,2 @@
+# Preserve exact bytes of hash-bound payloads on all platforms.
+* -text

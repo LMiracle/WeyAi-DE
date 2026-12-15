@@ -1,0 +1,15 @@
+[Unit]
+Description=WeyAi-DE IM listener in the single worker's loopback namespace
+AssertPathExists=/run/netns/weyai-de
+AssertPathExists=/run/netns/weyai-de-im-egress
+Before=weyai-de-worker.service
+
+[Socket]
+ListenStream=127.0.0.1:18443
+NetworkNamespacePath=/run/netns/weyai-de
+Accept=no
+Backlog=12
+Service=weyai-de-im-link.service
+
+[Install]
+WantedBy=sockets.target

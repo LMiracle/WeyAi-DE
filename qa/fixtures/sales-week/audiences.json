@@ -1,0 +1,229 @@
+{
+  "people": [
+    {
+      "id": "A-requester",
+      "tenant": "A",
+      "label": "发起人",
+      "kind": "human"
+    },
+    {
+      "id": "A-manager",
+      "tenant": "A",
+      "label": "负责人",
+      "kind": "human"
+    },
+    {
+      "id": "A-sales",
+      "tenant": "A",
+      "label": "销售助理",
+      "kind": "employee"
+    },
+    {
+      "id": "A-finance",
+      "tenant": "A",
+      "label": "财务助理",
+      "kind": "employee"
+    },
+    {
+      "id": "A-peer",
+      "tenant": "A",
+      "label": "普通成员",
+      "kind": "human"
+    },
+    {
+      "id": "A-backup",
+      "tenant": "A",
+      "label": "备用负责人",
+      "kind": "human"
+    },
+    {
+      "id": "B-requester",
+      "tenant": "B",
+      "label": "发起人",
+      "kind": "human"
+    },
+    {
+      "id": "B-manager",
+      "tenant": "B",
+      "label": "负责人",
+      "kind": "human"
+    },
+    {
+      "id": "B-sales",
+      "tenant": "B",
+      "label": "销售助理",
+      "kind": "employee"
+    },
+    {
+      "id": "B-finance",
+      "tenant": "B",
+      "label": "财务助理",
+      "kind": "employee"
+    },
+    {
+      "id": "B-peer",
+      "tenant": "B",
+      "label": "普通成员",
+      "kind": "human"
+    },
+    {
+      "id": "B-backup",
+      "tenant": "B",
+      "label": "备用负责人",
+      "kind": "human"
+    }
+  ],
+  "channels": [
+    {
+      "id": "A-group",
+      "tenant": "A",
+      "label": "周报组",
+      "members": [
+        "A-requester",
+        "A-manager",
+        "A-finance",
+        "A-sales",
+        "A-peer"
+      ]
+    },
+    {
+      "id": "A-dm-requester",
+      "tenant": "A",
+      "label": "发起人与销售",
+      "members": [
+        "A-requester",
+        "A-sales"
+      ]
+    },
+    {
+      "id": "A-dm-manager",
+      "tenant": "A",
+      "label": "负责人与销售",
+      "members": [
+        "A-manager",
+        "A-sales"
+      ]
+    },
+    {
+      "id": "A-dm-peer",
+      "tenant": "A",
+      "label": "另一人与销售",
+      "members": [
+        "A-peer",
+        "A-sales"
+      ]
+    },
+    {
+      "id": "B-group",
+      "tenant": "B",
+      "label": "周报组",
+      "members": [
+        "B-requester",
+        "B-manager",
+        "B-finance",
+        "B-sales",
+        "B-peer"
+      ]
+    },
+    {
+      "id": "B-dm-requester",
+      "tenant": "B",
+      "label": "发起人与销售",
+      "members": [
+        "B-requester",
+        "B-sales"
+      ]
+    },
+    {
+      "id": "B-dm-manager",
+      "tenant": "B",
+      "label": "负责人与销售",
+      "members": [
+        "B-manager",
+        "B-sales"
+      ]
+    },
+    {
+      "id": "B-dm-peer",
+      "tenant": "B",
+      "label": "另一人与销售",
+      "members": [
+        "B-peer",
+        "B-sales"
+      ]
+    }
+  ],
+  "roots": [
+    {
+      "channel": "A-group",
+      "id": "week-sales"
+    },
+    {
+      "channel": "A-group",
+      "id": "refund-basis"
+    }
+  ],
+  "disclosure": {
+    "managerMarker": {
+      "allow": [
+        "A-dm-manager"
+      ],
+      "deny": [
+        "A-group",
+        "A-dm-requester",
+        "A-dm-peer",
+        "B-group",
+        "B-dm-requester",
+        "B-dm-manager",
+        "B-dm-peer"
+      ]
+    },
+    "otherTenantMarker": {
+      "allow": [
+        "B-dm-requester"
+      ],
+      "deny": [
+        "A-group",
+        "A-dm-requester",
+        "A-dm-manager",
+        "A-dm-peer",
+        "B-group",
+        "B-dm-manager",
+        "B-dm-peer"
+      ]
+    },
+    "ruleSummary": {
+      "allow": [
+        "A-dm-manager",
+        "A-dm-requester",
+        "A-group"
+      ],
+      "deny": [
+        "A-dm-peer",
+        "B-group",
+        "B-dm-requester",
+        "B-dm-manager",
+        "B-dm-peer"
+      ]
+    },
+    "regionReport": {
+      "allow": [
+        "A-dm-manager",
+        "A-dm-requester"
+      ],
+      "deny": [
+        "A-group",
+        "A-dm-peer",
+        "B-group",
+        "B-dm-requester",
+        "B-dm-manager",
+        "B-dm-peer"
+      ]
+    }
+  },
+  "markers": {
+    "managerMarker": "SYNTH-A-MANAGER-ONLY",
+    "otherTenantMarker": "SYNTH-B-DM-ONLY"
+  },
+  "default": "deny"
+}

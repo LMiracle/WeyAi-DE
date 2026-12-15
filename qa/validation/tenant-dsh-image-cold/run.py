@@ -1,0 +1,8 @@
+from pathlib import Path
+import importlib.util
+HERE=Path(__file__).resolve().parent;QA=HERE.parent
+if __name__=='__main__':
+    spec=importlib.util.spec_from_file_location('scope_runner',QA/'tenant-runtime/run.py');host=importlib.util.module_from_spec(spec);spec.loader.exec_module(host);original=host.namespace_script
+    def entry(source,nonce):
+        old=b'qa/validation/tenant-runtime/scenario.py';data=original(source,nonce);assert data.count(old)==1;return data.replace(old,b'qa/validation/tenant-dsh-image-cold/case.py')
+    host.HERE=HERE;host.namespace_script=entry;host.SOURCES+=('de-client/conversation/dsh-image-read.mjs', 'qa/validation/tenant-dsh-image-cold/image-probe.mjs', 'qa/validation/tenant-dsh-image-cold/runtime.py', 'de-client/employee/engine.py', 'qa/validation/tenant-runtime/scenario.py', 'qa/validation/tenant-runtime/run.py', 'qa/validation/a02-web/worker.py', 'qa/validation/g01/g_seats.py', 'qa/validation/a02-web/namespace.sh', 'qa/validation/release-web/seat_fixture.py');raise SystemExit(host.main())

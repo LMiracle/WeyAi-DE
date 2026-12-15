@@ -1,0 +1,1 @@
+{"state":"smoke_passed","context":"desktop-linux","engine_id":"9ea36c63-1883-4e6c-88d3-7a3f2bc62daa","image_id":"sha256:c0fffe992076cd9fddebac455431bc081aafd9dbbb23dd7b41f9296f25206507","tag":"weyai-de-docker-employee:local-seat-20261212c","platform":"linux/amd64","build":"python -B deploy/docker-employee/build.py --tag weyai-de-docker-employee:local-<unique>"}

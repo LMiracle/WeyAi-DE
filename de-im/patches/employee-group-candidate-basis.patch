@@ -1,0 +1,37 @@
+diff --git a/server/src/agents/runtime/server.ts b/server/src/agents/runtime/server.ts
+--- a/server/src/agents/runtime/server.ts
++++ b/server/src/agents/runtime/server.ts
+@@ -174,12 +174,13 @@
+ // Downstream pilot: one authenticated group, a fresh tail or one strictly later row.
+ // No read markers, quotes, attachments, other rooms, or human member directory.
+-runtimeRouter.get('/de-group-events/:room/:cursor', withAgent(async (c, req, res) => {
++runtimeRouter.get(['/de-group-events/:room/:cursor','/de-group-events-v2/:room/:cursor'], withAgent(async (c, req, res) => {
+   const room = req.params.room, cursor = req.params.cursor
+   res.setHeader('Cache-Control', 'no-store')
+   if (typeof room !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(room) ||
+       typeof cursor !== 'string' || (cursor !== 'tail' && (!/^(0|[1-9][0-9]{0,9})$/.test(cursor) || Number(cursor)>2147483647)) || Object.keys(req.query).length) {
+     res.status(400).json({ error: 'invalid observation' }); return
+   }
++  const versioned = req.path.startsWith('/de-group-events-v2/')
+   const after = cursor === 'tail' ? null : Number(cursor)
+   // Placement, observer membership, author membership and candidate agents all use one snapshot.
+   const result = await pool.query(
+@@ -193,6 +194,9 @@
+      ) SELECT CASE WHEN $6::int IS NULL THEN
+          (SELECT COALESCE(MAX(sequence),0) FROM messages WHERE company_id=s.company_id AND conversation_id=s.id)
+          ELSE COALESCE(m.sequence,$6) END AS next,
++       ${versioned ? `json_build_object('clock',(SELECT revision FROM de_group_clock WHERE company_id=s.company_id AND conversation_id=s.id),
++            'roster',(SELECT revision FROM de_group_roster_clock WHERE company_id=s.company_id AND conversation_id=s.id),
++            'tail',(SELECT COALESCE(MAX(sequence),0) FROM messages WHERE company_id=s.company_id AND conversation_id=s.id)) AS basis,` : ''}
+        m.id,m.sequence,m.author_id,
+        CASE WHEN m.kind='text' AND m.tool IS NULL AND m.poll IS NULL AND m.attachment IS NULL
+               AND (m.attachments IS NULL OR m.attachments='[]'::jsonb) AND m.quoted_message_id IS NULL
+@@ -207,7 +211,7 @@
+     [c.companyId,c.sub,c.computerId,c.assignmentId,room,after],
+   )
+   if (result.rowCount !== 1) { res.status(404).json({ error:'group not observed' }); return }
+-  const row=result.rows[0], base={workspace:c.companyId,employee:c.sub,computer:c.computerId,assignment:c.assignmentId,group:room,next:row.next}
++  const row=result.rows[0], base={workspace:c.companyId,employee:c.sub,computer:c.computerId,assignment:c.assignmentId,group:room,next:row.next,...(versioned && after !== null ? {basis:row.basis} : {})}
+   if (after === null) { res.json(base); return }
+   if (row.id === null) { res.json({...base,message:null}); return }
+   if (row.sequence !== after+1 || row.agents.length>128) { res.status(409).json({error:'observation invalidated'}); return }

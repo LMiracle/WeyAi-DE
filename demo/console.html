@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>销售数字员工</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f2f5fb; --surface: #fff; --ink: #12213b; --sub: #4a5e79;
+    --navy: #132b50; --line: #dce5f1; --border: #8294ad;
+    --brand: #184eb5; --brand-dark: #153d88; --brand-pale: #edf4ff;
+    --good: #0a624b; --good-pale: #e6f6ef; --bad: #9e2a25; --bad-pale: #fff1f0;
+    --warn: #78551b; --warn-pale: #fff4dd;
+    --round: 16px; --shadow: 0 9px 28px #1d36550b;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 1rem/1.58 "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; }
+  h1, h2, h3, p, dl, dd, ol { margin: 0; }
+  h1 { font-size: clamp(1.95rem, 4.5vw, 2.8rem); line-height: 1.2; }
+  h2 { font-size: 1.25rem; line-height: 1.4; }
+  h3 { font-size: 1rem; }
+  p, dd, .message { overflow-wrap: anywhere; }
+  small, .small { font-size: .875rem; }
+  .muted { color: var(--sub); }
+  .tech { font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  button, select, textarea { font: inherit; color: inherit; }
+  select, textarea { display: block; padding: .62rem .8rem; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); width: 100%; min-width: 0; }
+  select { min-height: 44px; }
+  textarea { min-height: 80px; resize: vertical; }
+  button, .button { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; min-height: 44px; padding: .5rem .9rem; border: 1px solid #a1b1c7; border-radius: 9px; background: var(--surface); color: var(--brand-dark); font-weight: 650; text-decoration: none; text-align: center; overflow-wrap: anywhere; cursor: pointer; touch-action: manipulation; }
+  button:hover:not(:disabled), .button:hover { background: var(--brand-pale); border-color: var(--brand); }
+  button:active:not(:disabled), .button:active { background: #d9e8ff; }
+  button.primary { background: var(--brand); color: white; border-color: var(--brand); }
+  button.primary:hover:not(:disabled), button.primary:active:not(:disabled) { background: var(--brand-dark); border-color: var(--brand-dark); }
+  button:disabled, select:disabled, textarea:disabled { background: #edf1f7; color: #52627a; border-color: #d5dfed; cursor: not-allowed; }
+  a { color: var(--brand); }
+  :where(button, select, textarea, a, [tabindex]):focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; }
+  .skip { position: absolute; left: .7rem; top: .7rem; z-index: 2; transform: translateY(-170%); }
+  .skip:focus { transform: none; }
+  .wrap { width: min(100% - 2rem, 1152px); margin-inline: auto; }
+  .site-head { background: var(--surface); border-bottom: 1px solid var(--line); }
+  .site-head .wrap { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; column-gap: 1rem; row-gap: .4rem; padding-block: .65rem; }
+  .brand { display: flex; align-items: center; gap: .65rem; font-weight: 750; }
+  .mark { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 10px; color: #fff; background: var(--brand-dark); }
+  .nav { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .nav .button { border-color: transparent; font-size: .9rem; }
+  .nav .button[aria-current="page"] { background: var(--brand-pale); color: var(--brand-dark); border-color: #c7d9f5; }
+  main { padding-block: clamp(1rem, 3.4vw, 2.5rem) 1.5rem; }
+  .view { display: grid; gap: 1rem; min-width: 0; }
+  .hero { border-radius: var(--round); color: #fff; background: linear-gradient(115deg, #132947, #214981); display: flex; align-items: center; justify-content: space-between; gap: 2rem; padding: clamp(1.2rem, 3.5vw, 2.4rem); overflow: hidden; }
+  .hero p { color: #e2edfb; max-width: 45em; margin-top: .62rem; }
+  .hero .eyebrow { color: #b9d6ff; margin-top: 0; }
+  .eyebrow { font-size: .8125rem; font-weight: 750; letter-spacing: .1em; color: var(--brand-dark); margin-bottom: .45rem; }
+  .hero-art { display: none; flex: 0 1 245px; width: min(245px, 35%); color: #a9cbff; }
+  .grid, .sidebar { display: grid; align-items: start; gap: 1rem; min-width: 0; }
+  .panel { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--round); box-shadow: var(--shadow); padding: clamp(1rem, 2.3vw, 1.5rem); }
+  .panel-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .6rem .9rem; margin-bottom: 1rem; }
+  .panel-head > div { min-width: 0; }
+  .panel-head p { margin-top: .3rem; }
+  .field { display: grid; gap: .4rem; }
+  .field label { font-weight: 700; }
+  .flow { list-style: none; padding: 0; }
+  .flow li { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: .7rem; padding-block: .85rem; border-top: 1px solid var(--line); }
+  .flow-body { display: grid; gap: .6rem; align-items: center; }
+  .flow-body p { margin-top: .12rem; }
+  .flow-body button { justify-self: start; }
+  .flow .counter { display: grid; place-items: center; width: 30px; height: 30px; color: var(--brand-dark); background: var(--brand-pale); border-radius: 9px; font: 700 .85rem/1 ui-monospace, Consolas, monospace; }
+  .flow .field { margin-top: .55rem; }
+  .phase, .pill { display: inline-flex; align-items: center; gap: .42rem; padding: .24rem .64rem; background: var(--brand-pale); color: var(--brand-dark); border-radius: 999px; font-size: .85rem; font-weight: 700; max-width: 100%; }
+  .phase::before { content: ''; width: .52rem; height: .52rem; border-radius: 100%; background: currentColor; flex: none; }
+  .phase[data-tone="good"] { color: var(--good); background: var(--good-pale); }
+  .phase[data-tone="bad"] { color: var(--bad); background: var(--bad-pale); }
+  .phase[data-tone="warn"] { color: var(--warn); background: var(--warn-pale); }
+  .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+  .facts > div { background: #f4f7fc; border-radius: 10px; padding: .65rem .7rem; min-width: 0; }
+  .facts dt { color: var(--sub); font-size: .84rem; }
+  .facts dd { font-weight: 690; margin-top: .16rem; }
+  .facts .wide { grid-column: 1 / -1; }
+  #run-release { font-size: .875rem; }
+  .hint, .feedback { color: var(--sub); font-size: .875rem; }
+  .feedback { margin-top: .65rem; }
+  .feedback:empty, .soft-error:empty { margin: 0; }
+  .feedback[data-tone="good"] { color: var(--good); }
+  .soft-error:not(:empty) { margin-top: .65rem; border-left: 4px solid var(--bad); background: var(--bad-pale); color: var(--bad); padding: .55rem .68rem; border-radius: 4px; font-size: .875rem; }
+  .next-link { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
+  .next-link p { margin-top: .25rem; }
+  .examples { display: grid; gap: .65rem; }
+  .examples h3 { margin-bottom: .3rem; }
+  .examples > div + div { border-top: 1px solid var(--line); padding-top: .65rem; }
+  .examples button { margin-top: .55rem; }
+  .messages { padding: .85rem; list-style: none; display: grid; align-content: start; gap: .8rem; min-height: 9rem; max-height: min(46svh, 34rem); overflow-y: auto; background: #f4f7fc; border: 1px solid var(--line); border-radius: 11px; scrollbar-gutter: stable; }
+  .message { max-width: 100%; min-width: 0; justify-self: start; width: min(100%, 43rem); padding: .7rem .8rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  .message.mine { background: var(--brand-pale); border-color: #c7d9f5; justify-self: end; }
+  .message-author { color: var(--brand-dark); font-weight: 750; margin-bottom: .32rem; }
+  .message-body, #quote-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .message-tools { margin-top: .45rem; }
+  .message-tools button, .quote-link { font-size: .875rem; }
+  .quote-link, .quote-static { margin-bottom: .5rem; max-width: 100%; }
+  .quote-static { color: var(--sub); }
+  .quote-selected { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: .6rem; min-width: 0; border-left: 4px solid var(--brand); background: var(--brand-pale); padding: .65rem .75rem; border-radius: 6px; }
+  .quote-selected > div { flex: 1 1 10rem; min-width: 0; }
+  .composer { margin-top: 1rem; display: grid; gap: .6rem; }
+  .composer-actions { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; }
+  .feedback-group { min-height: 1.4rem; }
+  .history-head { min-width: 0; }
+  .history-head .tech { font-size: .85rem; }
+  .empty { padding: 1.1rem .85rem; min-height: 100px; display: grid; align-content: center; background: #f4f7fc; border: 1px dashed var(--border); border-radius: 11px; color: var(--sub); }
+  .footer { color: var(--sub); border-top: 1px solid var(--line); padding-block: .85rem 1.25rem; font-size: .84rem; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  @media (min-width: 600px) {
+    .wrap { width: min(100% - 3rem, 1152px); }
+    .flow-body { grid-template-columns: minmax(0, 1fr) auto; }
+    .flow-body button { justify-self: end; }
+    .hero-art { display: block; }
+  }
+  @media (min-width: 850px) {
+    .admin-grid { grid-template-columns: minmax(0, 1.14fr) minmax(0, .86fr); }
+    .im-grid { grid-template-columns: minmax(220px, 0.36fr) minmax(0, 1fr); }
+  }
+</style>
+</head>
+<body>
+<a class="skip button" href="#main">跳到主要内容</a>
+<header class="site-head">
+  <div class="wrap">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16M6 16v-4m4 4V9m4 7v-6m4 6V6M5 8l5-4 4 2 5-3"/></svg></span>
+      <span>销售数字员工</span>
+    </div>
+    <nav class="nav" aria-label="主导航">
+      <a class="button" id="nav-admin" href="./">管理控制台</a>
+      <a class="button" id="nav-im" href="./im">会话工作台</a>
+    </nav>
+  </div>
+</header>
+<main id="main" tabindex="-1" class="wrap">
+  <noscript><p class="panel">此操作台需要启用 JavaScript 才能连接本地 Demo 后台。</p></noscript>
+  <div id="admin" class="view" hidden>
+    <section class="hero" aria-labelledby="admin-title">
+      <div>
+        <p class="eyebrow">管理控制台 · D1</p>
+        <h1 id="admin-title">销售数字员工</h1>
+        <p>选择销售周报负责人，保存并批准同一修订后部署。安装结果和员工在线状态分别以后台回读为准。</p>
+      </div>
+      <svg class="hero-art" viewBox="0 0 245 120" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+        <path stroke-dasharray="3 5" d="M42 60h160M122 21v79" opacity=".62"/>
+        <rect x="10" y="36" width="48" height="48" rx="13" fill="#254977"/><rect x="98" y="36" width="48" height="48" rx="13" fill="#254977"/><rect x="186" y="36" width="48" height="48" rx="13" fill="#254977"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M26 51h16v18H26zm4 5h8m-8 5h8m85 0 5 5 9-10m-16-6h18v20h-18zm83 10 8-9 8 9m-8-9v17m-8 1h16"/>
+        <circle cx="78" cy="60" r="3" fill="currentColor"/><circle cx="166" cy="60" r="3" fill="currentColor"/>
+      </svg>
+    </section>
+    <div class="grid admin-grid">
+      <section class="panel" aria-labelledby="config-title">
+        <div class="panel-head"><div><h2 id="config-title">配置与发布</h2><p class="small muted">销售周报模板 · 只读查询，仅发送汇总</p></div></div>
+        <ol class="flow" aria-label="发布步骤">
+          <li><span class="counter" aria-hidden="true">01</span><div class="flow-body"><div>
+            <h3>保存负责人</h3>
+            <div class="field"><label for="owner" class="small">负责人</label><select id="owner" data-demo="owner" disabled>
+              <option value="">待读取当前配置</option><option value="A-backup">A-backup</option><option value="A-peer">A-peer</option>
+            </select></div>
+          </div><button type="button" id="save" data-demo="save" disabled>保存配置</button></div></li>
+          <li><span class="counter" aria-hidden="true">02</span><div class="flow-body"><div><h3>批准当前修订</h3><p class="small muted">如有未保存的负责人变更，请先保存。</p></div><button type="button" id="approve" data-demo="approve" disabled>批准修订</button></div></li>
+          <li><span class="counter" aria-hidden="true">03</span><div class="flow-body"><div><h3>部署已批准的修订</h3><p class="small muted">部署期间请保持此页打开，完成后会回读状态。</p></div><button type="button" id="deploy" data-demo="deploy" disabled>部署上线</button></div></li>
+        </ol>
+        <div class="feedback-group"><p class="feedback" id="admin-status" role="status"></p><p class="soft-error" id="admin-error" role="alert"></p></div>
+      </section>
+      <section class="panel" aria-labelledby="run-title">
+        <div class="panel-head"><div><h2 id="run-title">运行回读</h2><p class="small muted">来自本地后台</p></div><button type="button" id="refresh-state">刷新状态</button></div>
+        <div class="panel-head"><span id="run-phase" class="phase">未读取</span></div>
+        <dl class="facts" id="facts">
+          <div><dt>已保存负责人</dt><dd class="tech" id="run-owner">—</dd></div>
+          <div><dt>配置修订</dt><dd class="tech" id="run-revision">—</dd></div>
+          <div><dt>安装回执</dt><dd id="run-installed">—</dd></div>
+          <div><dt>员工在线</dt><dd id="run-online">—</dd></div>
+          <div><dt>工具调用次数</dt><dd class="tech" id="run-calls">—</dd></div>
+          <div><dt>模型模式</dt><dd id="run-mode">—</dd></div>
+          <div class="wide"><dt>已安装发布标识</dt><dd class="tech" id="run-release">—</dd></div>
+        </dl>
+        <p class="soft-error" id="run-error" role="alert"></p>
+      </section>
+    </div>
+    <section class="panel next-link" aria-labelledby="next-title">
+      <div><h2 id="next-title">上线后在会话中验证</h2><p class="small muted">D2 以负责人提问并检查引用回复；D3 以发起人提问、切换至已配置负责人引用确认，再回发起人查看结果。</p></div>
+      <a class="button" id="to-im" href="./im">打开会话工作台 <span aria-hidden="true">→</span></a>
+    </section>
+  </div>
+  <div id="im" class="view" hidden>
+    <section class="hero" aria-labelledby="im-title">
+      <div><p class="eyebrow">销售数字员工 · D2 / D3</p><h1 id="im-title">会话工作台</h1><p>通过本地后台读写真实 Cumora 私聊。本页是轻量操作视图，并非 Cumora 原生客户端。</p></div>
+    </section>
+    <div class="grid im-grid">
+      <div class="sidebar">
+        <section class="panel" aria-labelledby="identity-title">
+          <div class="panel-head"><div><h2 id="identity-title">操作身份</h2><p class="small muted" id="actor-hint">只显示所选身份自己的私聊；切换身份会清空未发送内容和引用。</p></div></div>
+          <div class="field"><label for="actor">当前视角</label><select id="actor" data-demo="actor" aria-describedby="actor-hint">
+            <option value="A-requester">A-requester · 发起人</option><option value="A-backup">A-backup</option><option value="A-peer">A-peer</option>
+          </select></div>
+        </section>
+        <section class="panel" aria-labelledby="example-title">
+          <div class="panel-head"><div><h2 id="example-title">示例问题</h2><p class="small muted">只填入输入框，检查身份和内容后再发送。</p></div></div>
+          <div class="examples">
+            <div><h3>D2 · 汇总本周销售</h3><p class="hint">切换为 D1 已配置的负责人，发送带退款口径的周报问题。</p><button type="button" data-example="weekly">填入周报问题</button></div>
+            <div><h3>D3 · 询问销售净额</h3><p class="hint">使用 A-requester 提问，再切换至 D1 已配置的负责人查看新消息。</p><button type="button" data-example="net">填入净额问题</button></div>
+          </div>
+        </section>
+      </div>
+      <section class="panel" aria-labelledby="history-title">
+        <div class="panel-head"><div class="history-head"><h2 id="history-title">与 A-sales 的私聊</h2><p class="small muted">房间：<span class="tech" id="room">—</span></p></div><button type="button" id="refresh-history">刷新历史</button></div>
+        <div id="history-region">
+          <ol id="messages" class="messages" aria-labelledby="history-title" hidden></ol>
+          <p id="history-empty" class="empty" role="status">准备读取会话…</p>
+        </div>
+        <p id="history-error" class="soft-error" role="alert"></p>
+        <form class="composer" id="composer" autocomplete="off">
+          <div class="quote-selected" id="quote-preview" hidden>
+            <div><p id="quote-label"><strong>正在引用</strong> <span class="tech" id="quote-author"></span></p><p id="quote-body" class="small"></p><p class="tech small muted" id="quote-id"></p></div>
+            <button id="clear-quote" type="button">取消引用</button>
+          </div>
+          <div class="field"><label for="message">消息内容</label><textarea id="message" data-demo="body" rows="3" aria-describedby="composer-hint" required></textarea></div>
+          <p class="hint" id="composer-hint">确认退款口径：先在负责人会话里点击对应消息的「引用」，核对引用内容，再填入口径并发送。</p>
+          <div class="composer-actions"><button type="button" data-example="confirm" disabled>填入退款口径</button><button type="submit" id="send" data-demo="send" disabled>发送消息</button></div>
+        </form>
+        <div class="feedback-group"><p id="send-status" class="feedback" role="status"></p><p id="send-error" class="soft-error" role="alert"></p><p id="new-history" class="sr-only" role="status"></p></div>
+      </section>
+    </div>
+  </div>
+</main>
+<footer class="footer"><div class="wrap">WeyAi-DE · Windows 本地演示</div></footer>
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const text = (id, value) => { const el = $(id); if (el.textContent !== value) el.textContent = value; };
+  const imRoute = /\/im\/?$/.test(location.pathname);
+  const base = imRoute && location.pathname.endsWith('/') ? '../' : './';
+  $('nav-admin').href = base;
+  $('nav-im').href = base + 'im';
+  $(imRoute ? 'nav-im' : 'nav-admin').setAttribute('aria-current', 'page');
+  $(imRoute ? 'im' : 'admin').hidden = false;
+
+
+  const messagesByError = {
+    REVISION_CHANGED: '此修订已变更，请刷新状态后核对。', CONFIG_LOCKED: '本轮配置已锁定。',
+    SAVE_REQUIRED: '请先保存配置。', APPROVAL_REQUIRED: '请先批准当前修订。',
+    EMPLOYEE_NOT_ONLINE: '员工未上线，请查看管理控制台的运行回读。',
+    EMPLOYEE_OFFLINE: '员工当前离线。', QUOTE_NOT_IN_CHAT: '引用消息不在当前会话中，请刷新历史后重新选择。',
+    TEXT_LENGTH: '请输入有效的消息内容；若内容过长，请缩短后重试。',
+    SEAT_STOPPED: '本地 Demo 后台已停止。',
+  };
+  function explain(error) {
+    const code = error instanceof Error ? error.message : String(error);
+    return Object.hasOwn(messagesByError, code) ? `${messagesByError[code]}（${code}）` : code;
+  }
+  async function rpc(input, signal) {
+    if (location.protocol === 'file:') throw new Error('请从本地 Demo 服务打开此页，不要直接打开 HTML 文件。');
+    const deadline = AbortSignal.timeout(input.op === 'deploy' ? 185000 : 30000);
+    let response;
+    try {
+      response = await fetch(base + 'api', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(input),
+        credentials:'omit', cache:'no-store', redirect:'error', signal:signal ? AbortSignal.any([signal, deadline]) : deadline,
+      });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      if (deadline.aborted) throw new Error('后台响应超时，请先刷新回读，不要直接重试写入。');
+      throw new Error('无法连接本地后台，请检查 Demo 服务是否仍在运行。');
+    }
+    let result;
+    try { result = await response.json(); }
+    catch { throw new Error(`后台未返回有效的 JSON（HTTP ${response.status}）。`); }
+    if (result?.ok === false && typeof result.error === 'string') throw new Error(result.error);
+    if (!response.ok || result?.ok !== true || !result.data || typeof result.data !== 'object') {
+      throw new Error(`后台返回了无法识别的响应（HTTP ${response.status}）。`);
+    }
+    return result.data;
+  }
+  const idValue = value => typeof value === 'string' && value.length > 0 || Number.isSafeInteger(value);
+
+  function startAdmin() {
+    let state = null, busy = false, stale = false;
+    const phases = {draft:'草稿', saved:'已保存', approved:'已批准', online:'已上线', error:'运行异常'};
+    const modes = {'offline-scripted':'本地脚本（离线）', 'scripted-loopback':'本地脚本（离线）', 'local-model':'本地模型'};
+    const owner = $('owner');
+    const editable = () => ['draft','saved','approved'].includes(state?.phase);
+    function paint() {
+      const dirty = !!state && owner.value !== state.owner;
+      owner.disabled = busy || stale || !editable();
+      const disabled = busy || stale;
+      $('save').disabled = disabled || !editable() || !owner.value;
+      $('approve').disabled = disabled || dirty || state?.phase !== 'saved';
+      $('deploy').disabled = disabled || dirty || state?.phase !== 'approved';
+      $('refresh-state').disabled = busy;
+      const primary = ['save','approve','deploy'].find(id => !$(id).disabled);
+      const next = state?.phase === 'draft' || dirty ? 'save' : state?.phase === 'saved' ? 'approve' : 'deploy';
+      for (const id of ['save','approve','deploy']) $(id).classList.toggle('primary', !!primary && id === next && !$(id).disabled);
+      text('run-phase', state ? phases[state.phase] + (stale ? '（回读过期）' : '') : '未读取');
+      $('run-phase').dataset.tone = stale ? 'warn' : state?.phase === 'online' ? 'good' : state?.phase === 'error' ? 'bad' : '';
+      text('run-owner', state?.owner ?? '—');
+      text('run-revision', state ? String(state.revision) : '—');
+      text('run-installed', state ? (state.release ? '已安装' : '尚无安装回执') : '—');
+      text('run-online', state ? (state.online ? '已在线' : '未在线') : '—');
+      text('run-calls', state ? String(state.tool_calls) : '—');
+      text('run-mode', state ? modes[state.mode] : '—');
+      text('run-release', state ? (state.release ?? '—') : '—');
+      text('run-error', state?.error ? explain(state.error) : '');
+    }
+    function update(data, keepChoice) {
+      if (!Object.hasOwn(phases, data.phase) || !Object.hasOwn(modes, data.mode) || !['A-backup','A-peer'].includes(data.owner) ||
+        !Number.isSafeInteger(data.revision) || !Number.isSafeInteger(data.tool_calls) || typeof data.online !== 'boolean' ||
+        (data.release !== null && typeof data.release !== 'string')) throw new Error('后台返回的配置状态不完整。');
+      const dirty = state && owner.value !== state.owner;
+      state = data; stale = false;
+      if (!keepChoice || !dirty || !editable()) owner.value = data.owner;
+      paint();
+    }
+    function status(label, success = false) {
+      $('admin-status').dataset.tone = success ? 'good' : '';
+      text('admin-status', label);
+    }
+    async function refresh() {
+      if (busy) return;
+      busy = true; status('正在读取后台状态…'); text('admin-error', ''); paint();
+      try { update(await rpc({op:'state'}), true); status('已读取后台状态。', true); }
+      catch (error) { stale = true; status(''); text('admin-error', `${explain(error)} 请尝试刷新状态。`); }
+      finally { busy = false; paint(); }
+    }
+    async function change(op) {
+      if ($(op).disabled || busy) return;
+      const input = op === 'save' ? {op,owner:owner.value} : {op,revision:state.revision};
+      const progress = {save:'正在保存配置…', approve:'正在批准当前修订…', deploy:'正在部署，请保持页面打开…'};
+      const done = {save:'配置已保存', approve:'修订已批准', deploy:'部署及在线状态已回读'};
+      busy = true; status(progress[op]); text('admin-error', ''); paint();
+      try {
+        let mutationError = null, accepted = null;
+        try { accepted = await rpc(input); }
+        catch (error) { mutationError = error; }
+        try { update(await rpc({op:'state'}), !!mutationError); }
+        catch (error) {
+          stale = true; status('');
+          text('admin-error', `${mutationError ? explain(mutationError) + ' ' : ''}未能回读后台状态：${explain(error)} 请先刷新状态，勿重复提交。`);
+          return;
+        }
+        if (mutationError) { status(''); text('admin-error', explain(mutationError)); return; }
+        if (accepted.revision !== state.revision || accepted.owner !== state.owner ||
+          (op === 'save' && (state.owner !== input.owner || state.phase !== 'saved')) ||
+          (op === 'approve' && (state.revision !== input.revision || state.phase !== 'approved')) ||
+          (op === 'deploy' && (state.revision !== input.revision || state.phase !== 'online' || !state.release || !state.online))) {
+          status(''); text('admin-error', '本次提交结果与最新回读不一致。请核对右侧状态后再操作。'); return;
+        }
+        status(`${done[op]} · 修订 ${state.revision}`, true);
+      } finally { busy = false; paint(); }
+    }
+    $('refresh-state').addEventListener('click', refresh);
+    owner.addEventListener('change', () => { paint(); status(owner.value === state?.owner ? '' : '负责人已选择，尚未保存。'); });
+    for (const op of ['save','approve','deploy']) $(op).addEventListener('click', () => change(op));
+    refresh();
+  }
+
+  function startIm() {
+    const picker = $('actor'), composer = $('composer'), body = $('message'), list = $('messages');
+    const example = {weekly:'汇总本周销售，按退款日扣除', net:'本周销售净额是多少？', confirm:'按退款日扣除'};
+    let actor = picker.value, generation = 0, reading = null, sending = false;
+    let rows = [], room = null, quote = null, pendingReceipt = null;
+    const sendButton = $('send'), confirmButton = composer.querySelector('[data-example="confirm"]');
+    function paintComposer() {
+      picker.disabled = sending;
+      body.disabled = sending;
+      $('clear-quote').disabled = sending;
+      confirmButton.disabled = sending || !quote;
+      sendButton.disabled = sending || !room || !body.value.trim();
+      sendButton.classList.toggle('primary', !sendButton.disabled);
+      text('send', sending ? '正在发送…' : quote ? '发送引用回复' : '发送消息');
+      list.querySelectorAll('[data-quote]').forEach(button => { button.disabled = sending; });
+    }
+    function setQuote(row) {
+      quote = row;
+      $('quote-preview').hidden = !row;
+      text('quote-author', row?.author ?? '');
+      text('quote-body', row?.body ?? '');
+      text('quote-id', row ? `消息 ID：${row.id}` : '');
+      paintComposer();
+    }
+    function newNode(tag, className, value) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (value !== undefined) node.textContent = value;
+      return node;
+    }
+    function paintHistory(bottom = false) {
+      const focused = document.activeElement.closest('#messages [data-message-id]');
+      const focusId = focused?.dataset.messageId, focusQuote = document.activeElement.hasAttribute('data-quote');
+      const focusJump = document.activeElement.hasAttribute('data-jump');
+      const anchor = list.scrollTop, atEnd = list.scrollHeight - list.clientHeight - anchor < 32;
+      const items = new Map();
+      const payload = new Map(rows.map(row => [row.id, row]));
+      const fragment = document.createDocumentFragment();
+      for (const row of rows) {
+        const item = newNode('li', 'message' + (row.author === actor ? ' mine' : ''));
+        item.dataset.messageId = String(row.id); item.tabIndex = -1; items.set(row.id, item);
+        item.append(newNode('p', 'message-author tech', row.author));
+        if (idValue(row.quote)) {
+          item.dataset.quoteId = String(row.quote);
+          const original = payload.get(row.quote);
+          if (original) {
+            const jump = newNode('button', 'quote-link', `查看引用原文 · ${original.author}`);
+            jump.type = 'button'; jump.dataset.jump = String(row.quote);
+            jump.addEventListener('click', () => {
+              const target = items.get(row.quote);
+              target.scrollIntoView({block:'nearest'}); target.focus({preventScroll:true});
+            });
+            item.append(jump);
+          } else item.append(newNode('p', 'quote-static tech small', `引用消息：${row.quote}`));
+        }
+        item.append(newNode('p', 'message-body', row.body));
+        const tools = newNode('div', 'message-tools');
+        const action = newNode('button', '', '引用');
+        action.type = 'button'; action.dataset.quote = String(row.id); action.dataset.demo = 'quote'; action.disabled = sending;
+        action.setAttribute('aria-label', `引用 ${row.author} 的消息 ${row.id}`);
+        action.addEventListener('click', () => { setQuote(row); body.focus(); });
+        tools.append(action); item.append(tools); fragment.append(item);
+      }
+      list.replaceChildren(fragment);
+      list.hidden = rows.length === 0;
+      $('history-empty').hidden = rows.length > 0;
+      if (!rows.length) text('history-empty', '当前身份暂无消息。');
+      if (focusId) {
+        const current = [...items.values()].find(item => item.dataset.messageId === focusId);
+        (current && ((focusQuote && current.querySelector('[data-quote]')) || (focusJump && current.querySelector('[data-jump]')) || current))?.focus({preventScroll:true});
+      }
+      list.scrollTop = bottom || (!focusId && atEnd) ? list.scrollHeight : anchor;
+    }
+    function receive(data) {
+      if (typeof data.room !== 'string' || !data.room || !Array.isArray(data.rows) || !data.rows.every(row =>
+        row && idValue(row.id) && typeof row.author === 'string' && typeof row.body === 'string' && (row.quote == null || idValue(row.quote)))) {
+        throw new Error('后台返回的会话历史不完整。');
+      }
+      const changed = room !== data.room || JSON.stringify(rows) !== JSON.stringify(data.rows);
+      room = data.room;
+      text('room', room);
+      if (changed) { rows = data.rows; paintHistory(!!pendingReceipt); }
+      if (pendingReceipt && rows.some(row => row.id === pendingReceipt.id && row.author === actor && row.body === pendingReceipt.body && (row.quote ?? null) === pendingReceipt.quote)) {
+        text('send-status', `发送成功，已从当前会话回读（消息 ID：${pendingReceipt.id}）。`);
+        $('send-status').dataset.tone = 'good'; pendingReceipt = null;
+      }
+      paintComposer();
+    }
+    async function history(manual = false) {
+      if (reading || sending) return;
+      const ticket = {controller:new AbortController(), generation};
+      reading = ticket;
+      $('refresh-history').disabled = true;
+      if (!room) { $('history-empty').hidden = false; text('history-empty', '正在读取当前身份的会话…'); }
+      if (manual) text('history-error', '');
+      try {
+        const data = await rpc({op:'history',actor}, ticket.controller.signal);
+        if (reading !== ticket || generation !== ticket.generation) return;
+        const previous = rows.length;
+        receive(data); text('history-error', '');
+        if (rows.length > previous) text('new-history', `当前会话已更新，共 ${rows.length} 条消息。`);
+      } catch (error) {
+        if (reading !== ticket || generation !== ticket.generation) return;
+        if (!room) text('history-empty', '未能读取当前身份的会话。');
+        text('history-error', `${explain(error)} 请刷新历史。`);
+      } finally {
+        if (reading === ticket) { reading = null; $('refresh-history').disabled = sending; }
+      }
+    }
+    picker.addEventListener('change', () => {
+      actor = picker.value; generation++;
+      if (reading) reading.controller.abort();
+      reading = null; rows = []; room = null; pendingReceipt = null;
+      list.replaceChildren(); list.hidden = true;
+      for (const id of ['send-status','send-error','history-error','new-history']) text(id, '');
+      text('room', '—'); body.value = ''; setQuote(null);
+      history(true);
+    });
+    $('refresh-history').addEventListener('click', () => history(true));
+    $('clear-quote').addEventListener('click', () => { setQuote(null); body.focus(); });
+    document.querySelectorAll('[data-example]').forEach(button => button.addEventListener('click', () => {
+      if (sending) return;
+      body.value = example[button.dataset.example]; body.focus(); paintComposer();
+    }));
+    body.addEventListener('input', paintComposer);
+    composer.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (sendButton.disabled) return;
+      const input = {op:'send',actor,body:body.value.trim(),quote:quote?.id ?? null};
+      sending = true; $('refresh-history').disabled = true; paintComposer();
+      text('send-error', ''); $('send-status').dataset.tone = '';
+      text('send-status', '正在提交消息…');
+      if (reading) { reading.controller.abort(); reading = null; }
+      try {
+        const receipt = await rpc(input);
+        if (!idValue(receipt.id)) throw new Error('后台没有返回消息 ID。请先刷新历史核对，勿重复发送。');
+        body.value = ''; setQuote(null);
+        pendingReceipt = {id:receipt.id,body:input.body,quote:input.quote};
+        text('send-status', `后台已受理（消息 ID：${receipt.id}），正在回读会话…`);
+      } catch (error) {
+        text('send-status', ''); text('send-error', explain(error));
+      } finally {
+        sending = false; $('refresh-history').disabled = false; paintComposer();
+        if (pendingReceipt) history(true);
+      }
+    });
+    history(true);
+    setInterval(() => { if (!document.hidden) history(); }, 3000);
+  }
+
+  if (imRoute) startIm(); else startAdmin();
+})();
+</script>
+</body>
+</html>

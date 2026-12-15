@@ -1,0 +1,183 @@
+diff --git a/server/src/api/router.ts b/server/src/api/router.ts
+--- a/server/src/api/router.ts
++++ b/server/src/api/router.ts
+@@ -8,7 +8,8 @@
+  * conversations go before participants because `conversation_members`
+  * references participants with `ON DELETE RESTRICT`.
+  */
+-import { Router, json, type Request, type Response, type NextFunction } from 'express'
++import { Router, json, text, type Request, type Response, type NextFunction } from 'express'
++import { isPairIdentifier, parseTargetedPairBody, pairTargetedEmployee, TargetedPairError } from './employee-targeted-pair.js'
+ import { isProviderProfileId } from '../agents/computer/provider-profiles.js'
+ import { InvalidModelIdError, parseModelId } from '../agents/computer/model-id.js'
+ import type { PoolClient } from 'pg'
+@@ -94,6 +95,32 @@
+ // Every request goes through the auth middleware first; handlers that need
+ // a logged-in user call `requireAuth(req)` which throws 401 otherwise.
+ api.use(authMiddleware as never)
++
++// DE downstream opt-in. Register before the general JSON parser so duplicate
++// JSON keys are detectable. This route never calls ordinary computer pairing.
++if (process.env.DE_EMPLOYEE_TARGETED_PAIR === '1') {
++  api.post('/de/employees/:id/pair', (req, res, next) => {
++    res.setHeader('Cache-Control', 'no-store')
++    next()
++  }, text({ type: 'application/json', limit: '4kb', inflate: false }), safe(async (req, res) => {
++    const actorId = requireAuth(req)
++    const companyId = req.headers['x-company-id']
++    const companyHeaders = req.rawHeaders.filter((name, index) => index % 2 === 0 && name.toLowerCase() === 'x-company-id')
++    if (companyHeaders.length !== 1 || !isPairIdentifier(companyId)) {
++      throw new HttpError(400, 'exactly one X-Company-Id is required')
++    }
++    const employeeId = req.params.id
++    if (!isPairIdentifier(employeeId)) throw new HttpError(400, 'invalid employee id')
++    try {
++      const body = parseTargetedPairBody(req.body)
++      res.status(201).json(await pairTargetedEmployee(companyId, actorId, employeeId, body))
++    } catch (error) {
++      if (error instanceof TargetedPairError) throw new HttpError(error.status, error.message)
++      // No request payload, credentials or SQL details go to the router log.
++      throw new HttpError(503, 'targeted pairing unavailable; reconcile before retrying')
++    }
++  }))
++}
+ 
+ // Ordinary API payloads do not contain file bytes. Keep their ceiling small
+ // even for anonymous/public endpoints so an unauthenticated caller can never
+diff --git a/server/src/api/employee-targeted-pair.ts b/server/src/api/employee-targeted-pair.ts
+new file mode 100644
+--- /dev/null
++++ b/server/src/api/employee-targeted-pair.ts
+@@ -0,0 +1,132 @@
++import { createHash, randomBytes, randomUUID } from 'node:crypto'
++import { isAllowlistedAdmin } from '../admin.js'
++import { pool } from '../db/pool.js'
++
++export class TargetedPairError extends Error {
++  constructor(readonly status: number, message: string) { super(message) }
++}
++
++const keys = ['request_id', 'host', 'instance', 'owner'] as const
++type Field = typeof keys[number]
++type Body = Record<Field, string>
++
++export function isPairIdentifier(value: unknown): value is string {
++  return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}(?![\s\S])/.test(value)
++}
++
++// Exactly one flat JSON object of four strings. Parse string literals using
++// JSON.parse but keep the member sequence so duplicate keys (also escaped
++// aliases) cannot be silently collapsed by the default Express JSON parser.
++export function parseTargetedPairBody(input: unknown): Body {
++  const bad = () => new TargetedPairError(400, 'invalid targeted pair body')
++  if (typeof input !== 'string') throw bad()
++  const source = input.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '')
++  if (!source.startsWith('{') || !source.endsWith('}')) throw bad()
++  const string = String.raw`"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"`
++  const member = new RegExp(`\\s*(${string})\\s*:\\s*(${string})\\s*([,}])`.replaceAll('\\s', '[ \\t\\r\\n]'), 'y')
++  member.lastIndex = 1
++  const values = new Map<string, string>()
++  for (;;) {
++    const entry = member.exec(source)
++    if (!entry) throw bad()
++    const key: string = JSON.parse(entry[1])
++    const value: unknown = JSON.parse(entry[2])
++    if (!keys.some(field => field === key) || values.has(key) || !isPairIdentifier(value)) throw bad()
++    values.set(key, value)
++    if (entry[3] === '}') {
++      if (member.lastIndex !== source.length || values.size !== keys.length) throw bad()
++      break
++    }
++  }
++  return Object.fromEntries(values) as Body
++}
++
++export async function pairTargetedEmployee(companyId: string, actorId: string, employeeId: string, body: Body) {
++  const conflict = () => new TargetedPairError(409, 'targeted pairing conflicts with an existing or concurrent placement')
++  const forbidden = () => new TargetedPairError(403, 'targeted pairing requires an active workspace owner/admin and an active human recipient')
++  const unavailable = () => new TargetedPairError(503, 'targeted pairing unavailable; reconcile before retrying')
++  const client = await pool.connect().catch(() => { throw unavailable() })
++  let broken = false
++  try {
++    await client.query('BEGIN')
++    await client.query("SET LOCAL lock_timeout = '2s'")
++    await client.query("SET LOCAL statement_timeout = '5s'")
++    // Native agent creation / workspace role changes also lock this row. Do
++    // not resolve the tenant with the usual first-membership fallback.
++    const company = await client.query(`SELECT c.id FROM companies c
++      WHERE c.id = $1 AND EXISTS (
++        SELECT 1 FROM company_members cm JOIN users u ON u.id = cm.user_id
++        JOIN participants p ON (p.company_id,p.id) = (cm.company_id,cm.user_id)
++        WHERE cm.company_id = c.id AND cm.user_id = $2 AND cm.role IN ('owner','admin')
++          AND p.kind = 'human' AND p.departed_at IS NULL
++          AND u.suspended_at IS NULL AND u.deleted_at IS NULL AND NOT u.is_admin
++      ) FOR UPDATE OF c NOWAIT`, [companyId, actorId])
++    if (!company.rowCount) throw forbidden()
++    const members = await client.query<{ id: string; role: string; is_admin: boolean; email: string }>(`
++      SELECT u.id, cm.role, u.is_admin, u.email
++        FROM company_members cm JOIN users u ON u.id = cm.user_id
++        JOIN participants p ON (p.company_id, p.id) = (cm.company_id, cm.user_id)
++       WHERE cm.company_id = $1 AND cm.user_id = ANY($2::text[])
++         AND p.kind = 'human' AND p.departed_at IS NULL
++         AND u.suspended_at IS NULL AND u.deleted_at IS NULL
++       ORDER BY u.id FOR SHARE OF cm, u, p NOWAIT`, [companyId, [actorId, body.owner]])
++    const actor = members.rows.find(row => row.id === actorId)
++    const owner = members.rows.find(row => row.id === body.owner)
++    if (!actor || !['owner', 'admin'].includes(actor.role) || actor.is_admin || isAllowlistedAdmin(actor.email) ||
++        !owner || !['owner', 'admin', 'member'].includes(owner.role)) throw forbidden()
++
++    const { rows: agents } = await client.query<{ computer_id: string | null; provider_profile: string | null; engine: string | null }>(`
++      SELECT computer_id, provider_profile, engine FROM participants
++       WHERE company_id = $1 AND id = $2 AND kind = 'agent' AND departed_at IS NULL
++         AND btrim(name) <> '' AND btrim(role) <> ''
++       FOR UPDATE NOWAIT`, [companyId, employeeId])
++    if (!agents[0]) throw new TargetedPairError(404, 'employee not found')
++    // Several pinned runtime lookups key on bare agent ID. Do not provision an
++    // already ambiguous identity, or implicitly turn an old placement into a
++    // fresh employee. Even cloud or dangling/revoked references are refused.
++    if (agents[0].computer_id !== null || agents[0].provider_profile !== null ||
++        (agents[0].engine !== null && agents[0].engine !== 'managed')) throw conflict()
++    const placement = await client.query(`SELECT 1 WHERE EXISTS (
++        SELECT 1 FROM participants WHERE kind = 'agent' AND id = $2 AND company_id IS DISTINCT FROM $1
++      ) OR EXISTS (
++        SELECT 1 FROM de_employee_prior_placement WHERE company_id = $1 AND employee_id = $2
++      )`, [companyId, employeeId])
++    if (placement.rowCount) throw conflict()
++
++    const computerId = `comp-${randomUUID()}`
++    // Host is an audited enrollment claim, never a computer lookup key.
++    const name = `de-seat-${createHash('sha256').update(body.instance).digest('hex')}`
++    const reserved = await client.query(`
++      INSERT INTO de_employee_targeted_pair
++        (company_id, employee_id, request_id, instance, host, owner_id, actor_id, computer_id)
++      VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,
++    [companyId, employeeId, body.request_id, body.instance, body.host, body.owner, actorId, computerId])
++    if (reserved.rowCount !== 1) throw conflict()
++    const duplicate = await client.query('SELECT 1 FROM computers WHERE company_id = $1 AND name = $2 LIMIT 1', [companyId, name])
++    if (duplicate.rowCount) throw conflict()
++
++    const deviceToken = randomBytes(32).toString('base64url')
++    const credentialHash = createHash('sha256').update(deviceToken).digest('base64url')
++    await client.query(`
++      INSERT INTO computers (id, company_id, owner_user_id, name, kind, available_engines, status, credential_hash, paired_at)
++      VALUES ($1,$2,$3,$4,'local','["claude"]'::jsonb,'offline',$5,now())`,
++    [computerId, companyId, body.owner, name, credentialHash])
++    const bound = await client.query(`
++      UPDATE participants SET computer_id = $3, engine = 'claude', engine_inherit = false
++       WHERE company_id = $1 AND id = $2 AND kind = 'agent' AND departed_at IS NULL AND computer_id IS NULL`,
++    [companyId, employeeId, computerId])
++    if (bound.rowCount !== 1) throw conflict()
++    await client.query('COMMIT')
++    return { companyId, employeeId, ownerId: body.owner, computerId, instance: body.instance,
++      request_id: body.request_id, deviceToken }
++  } catch (error) {
++    await client.query('ROLLBACK').catch(() => { broken = true })
++    if (error instanceof TargetedPairError) throw error
++    const code = (error as { code?: string } | null)?.code
++    if (code === '55P03' || code === '23505' || code === '40001' || code === '40P01') throw conflict()
++    // Do not expose or log raw driver Error detail (which can include values).
++    throw unavailable()
++  } finally {
++    client.release(broken)
++  }
++}

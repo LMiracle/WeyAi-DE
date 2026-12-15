@@ -1,0 +1,4 @@
+import {routeInstalledGroup} from './installed-routing.mjs';import {readFileSync,statfsSync} from 'node:fs';
+const f=JSON.parse(readFileSync(0,'utf8')),t=f.binding.target,roster=[{id:t.employee,kind:'agent'},{id:'human',kind:'human'}],room={orgId:t.workspace,id:f.approval.group,members:roster};
+const invoke=(b,a,text,authorId='human')=>routeInstalledGroup({binding:b,approval:a},room,{orgId:t.workspace,groupId:room.id,kind:'text',authorId,text});
+const actions={role:invoke(f.binding,f.approval,'销售，请核对本周数字'),ambiguous:invoke(f.binding,f.approval,'谁来核对本周数字'),agent_echo:invoke(f.binding,f.approval,'@'+t.employee+' 请核对',t.employee),wrong_generation:invoke({...f.binding,assignment:'unapproved'},f.approval,'销售，请核对'),wrong_group:invoke(f.binding,{...f.approval,group:'elsewhere'},'销售，请核对'),wrong_pin:invoke(f.binding,{...f.approval,route_digest:'0'.repeat(64)},'销售，请核对')};console.log(JSON.stringify({uid:process.getuid(),actions}));

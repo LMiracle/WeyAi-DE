@@ -1,0 +1,39 @@
+diff --git a/server/src/api/router.ts b/server/src/api/router.ts
+--- a/server/src/api/router.ts
++++ b/server/src/api/router.ts
+@@ -4022,5 +4022,35 @@
+   res.json({ ok: true })
+ })
++
++// Private historical DM lookup. The actor and company come from current human auth;
++// never trust a caller-supplied owner or return archived text from this route.
++api.get('/de-retained-dm/:room/:origin', safe(async (req, res) => {
++  res.setHeader('Cache-Control', 'private, no-store')
++  const { userId: owner, companyId: workspace } = await requireCompany(req)
++  const room = String(req.params.room), origin = String(req.params.origin)
++  const id = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
++  if (!id.test(room) || !id.test(origin)) { res.status(404).json({ error: 'unavailable' }); return }
++  const { rows } = await pool.query(`SELECT cv.id AS room, cv.company_id AS workspace,
++      h.id AS owner, e.id AS employee, pc.id AS computer, m.id AS origin, r.id AS reply, r.sequence,
++      encode(sha256(convert_to(m.body,'UTF8')),'hex') AS question_sha256,
++      encode(sha256(convert_to(r.body,'UTF8')),'hex') AS answer_sha256
++    FROM conversations cv
++    JOIN company_members cm ON cm.company_id=cv.company_id AND cm.user_id=$2
++    JOIN conversation_members hm ON hm.company_id=cv.company_id AND hm.conversation_id=cv.id AND hm.participant_id=$2
++    JOIN participants h ON h.company_id=hm.company_id AND h.id=hm.participant_id AND h.kind='human' AND h.departed_at IS NULL
++    JOIN conversation_members em ON em.company_id=cv.company_id AND em.conversation_id=cv.id AND em.participant_id<>h.id
++    JOIN participants e ON e.company_id=em.company_id AND e.id=em.participant_id AND e.kind='agent' AND e.departed_at IS NULL
++    JOIN computers pc ON pc.id=e.computer_id AND pc.company_id=cv.company_id AND pc.revoked_at IS NULL
++    JOIN messages m ON m.company_id=cv.company_id AND m.conversation_id=cv.id AND m.id=$4 AND m.author_id=h.id
++    JOIN messages r ON r.company_id=cv.company_id AND r.conversation_id=cv.id AND r.quoted_message_id=m.id AND r.author_id=e.id
++    WHERE cv.company_id=$1 AND cv.id=$3 AND cv.kind='direct' AND m.kind='text' AND r.kind='text'
++      AND (SELECT count(*) FROM conversation_members c WHERE c.company_id=cv.company_id AND c.conversation_id=cv.id)=2
++      AND r.sequence>m.sequence AND m.tool IS NULL AND r.tool IS NULL AND m.attachment IS NULL AND r.attachment IS NULL
++      AND COALESCE(m.attachments,'[]'::jsonb)='[]'::jsonb AND COALESCE(r.attachments,'[]'::jsonb)='[]'::jsonb
++    LIMIT 2`, [workspace, owner, room, origin])
++  if (rows.length !== 1) { res.status(404).json({ error: 'unavailable' }); return }
++  res.json(rows[0])
++}))
+ 
+ api.get('/conversations/:id/messages', async (req, res) => {
+   const { id } = req.params

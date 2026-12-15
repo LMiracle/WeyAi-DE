@@ -1,0 +1,10 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {cooperation} from '../../../de-client/group/cooperation.mjs';
+const employees=[{id:'A-sales',aliases:['销售','运营']},{id:'A-finance',aliases:['财务','运营']}],members=[...employees.map(({id})=>({id,kind:'agent'})),...['A-backup','A-peer'].map(id=>({id,kind:'human'}))];
+const bind={org:'A',group:'g-test',contact:'A-sales',audience:members.map(x=>x.id)};
+const root={id:'m-root',sequence:3,kind:'text',body:'销售，请统计本周销售；财务，请核对本周退款。',author_id:'A-backup'};
+function route(employee,origin=root,list=members){return cooperation(bind).route({org:'A',employee,group:'g-test',employees,human:'A-backup'},origin,list)}
+test('split: exact clauses, one lead and one independent contribution',()=>{assert.deepEqual(route('A-sales'),{action:'work',text:'请统计本周销售',after:null});assert.deepEqual(route('A-finance'),{action:'work',text:'请核对本周退款。',after:'A-sales'})});
+test('same role and unclear subject go only to configured live contact',()=>{for(const body of ['运营，请核对本周退款。','你们谁来核对本周退款？']){assert.equal(route('A-sales',{...root,body}).action,'clarify');assert.equal(route('A-finance',{...root,body}).action,'yield')}});
+test('agent echoes (even imperative), idle chatter, roster drift do not route',()=>{assert.equal(route('A-sales',{...root,author_id:'A-finance'}).action,'yield');assert.equal(route('A-finance',{...root,body:'大家辛苦了'}).action,'yield');assert.equal(route('A-sales',root,[...members,{id:'A-outsider',kind:'human'}]).action,'yield')});
+test('second draft can start from peer quote, never unrelated changes',()=>{const p=cooperation(bind),peer={id:'m-sales',kind:'text',author_id:'A-sales',sequence:4,quoted_message_id:root.id,body:'销售额230元。'};const gate=(tail,after='A-sales')=>p.stage(root,[root,...tail],after);assert.equal(gate([]),'wait');assert.equal(gate([],null),'ready');assert.equal(gate([peer]),'ready');for(const bad of [{...peer,sequence:5},{...peer,author_id:'A-peer'},{...peer,quoted_message_id:'other'}, {...peer,kind:'file'}])assert.equal(gate([bad]),'hold');assert.equal(gate([peer,{...peer,sequence:5}]),'hold')});

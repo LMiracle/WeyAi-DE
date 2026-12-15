@@ -1,0 +1,35 @@
+-- Trusted installer ONLY: standalone private schema. Not a bootstrap migration.
+-- Roles are pre-provisioned by the operator. The function owner has NOLOGIN and
+-- only narrow column SELECT on the public tables. Never grant that role to a reader.
+BEGIN;
+CREATE SCHEMA de_history AUTHORIZATION de_history_projector;
+REVOKE ALL ON SCHEMA de_history FROM PUBLIC;
+SET LOCAL ROLE de_history_projector;
+CREATE TABLE de_history.enrollment(
+    login_oid oid PRIMARY KEY, login_name name NOT NULL UNIQUE, realm text NOT NULL,
+    tenant text NOT NULL, workspace text NOT NULL, employee text NOT NULL, room text NOT NULL,
+    owner_id text NOT NULL, grant_id text NOT NULL UNIQUE, request_id text NOT NULL UNIQUE,
+    snapshot_sha256 text NOT NULL, CHECK(employee<>owner_id));
+REVOKE ALL ON de_history.enrollment FROM PUBLIC;
+CREATE FUNCTION de_history.rows_for_room(text,text,text,text) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $projection$
+-- HISTORY_ROWS_SQL
+$projection$;
+REVOKE ALL ON FUNCTION de_history.rows_for_room(text,text,text,text) FROM PUBLIC;
+CREATE FUNCTION de_history.read_summary(nonce text) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $read$
+ SELECT jsonb_build_object('tenant',e.tenant,'workspace',e.workspace,'room',e.room,'owner',e.owner_id,
+     'employee',e.employee,'grant_id',e.grant_id,'request_id',e.request_id,'snapshot_sha256',e.snapshot_sha256,
+     'realm',e.realm,'database',current_database(),'database_oid',d.oid::text,'role',r.rolname,
+     'challenge',nonce,'rows',de_history.rows_for_room(e.workspace,e.room,e.owner_id,e.employee))
+ FROM de_history.enrollment e JOIN pg_catalog.pg_roles r ON r.oid=e.login_oid AND r.rolname=e.login_name
+ JOIN pg_catalog.pg_database d ON d.datname=current_database()
+ WHERE session_user=r.rolname AND NOT (r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolbypassrls OR r.rolreplication)
+   AND NOT EXISTS(SELECT FROM pg_catalog.pg_auth_members am WHERE am.member=r.oid)
+   AND length(nonce)=64 AND nonce !~ '[^0-9a-f]';
+$read$;
+REVOKE ALL ON FUNCTION de_history.read_summary(text) FROM PUBLIC;
+COMMIT;
+-- No access granted to application roles here. For each approved dedicated reader, the
+-- operator inserts exactly its original protected enrollment, then grants schema USAGE
+-- and EXECUTE on read_summary(text) only. No login may select or update enrollments.

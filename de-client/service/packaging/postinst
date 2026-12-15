@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+if [ "$1" = configure ]; then
+    /usr/bin/systemd-sysusers /usr/lib/sysusers.d/weyai-de-worker.conf
+    /usr/bin/python3 -I -B /usr/libexec/weyai-de-host/publish.py check-account
+fi
+# No service start, daemon reload, enable, pairing, network setup, credential generation or data removal.

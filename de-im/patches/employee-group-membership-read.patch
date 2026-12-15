@@ -1,0 +1,41 @@
+diff --git a/server/src/agents/runtime/server.ts b/server/src/agents/runtime/server.ts
+--- a/server/src/agents/runtime/server.ts
++++ b/server/src/agents/runtime/server.ts
+@@ -20,6 +20,7 @@
+  */
+ import { json, type NextFunction, type Request, type Response, Router } from 'express'
+ import { publicBodyParserError } from '../../body-parser-errors.js'
++import { pool } from '../../db/pool.js'
+ import { AGENDA_CLASSIFIER_ERROR, claimStallNudge, classifyAgendaActionable, gatherAgentAgenda, renderAgendaBrief } from '../agenda.js'
+ import { runCli } from '../cli.js'
+ import { buildTriageRequest, gatherClaimsByConvo } from '../inbox-triage.js'
+@@ -147,6 +148,29 @@
+   runtimeJsonParser(req, res, next)
+ })
+ 
++// WeyAi-DE: one membership observation, not message access or permission to post.
++// Use the verified runtime claims, not a tenant/actor supplied by the caller.
++// Recheck placement and membership together in the same statement snapshot.
++runtimeRouter.get('/de-group-membership/:room', withAgent(async (claims, req, res) => {
++  const room = req.params.room
++  res.setHeader('Cache-Control', 'no-store')
++  if (typeof room !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(room) || Object.keys(req.query).length) {
++    res.status(400).json({ error: 'invalid group reference' }); return
++  }
++  const found = await pool.query(
++    `SELECT 1 FROM participants p
++       JOIN computers d ON d.id=p.computer_id AND d.company_id=p.company_id AND d.revoked_at IS NULL
++       JOIN conversation_members m ON m.company_id=p.company_id AND m.participant_id=p.id
++       JOIN conversations g ON g.company_id=m.company_id AND g.id=m.conversation_id
++      WHERE p.id=$1 AND p.company_id=$2 AND p.computer_id=$3 AND p.runtime_assignment_id=$4
++        AND p.kind='agent' AND p.departed_at IS NULL AND g.kind='group' AND g.id=$5`,
++    [claims.sub, claims.companyId, claims.computerId, claims.assignmentId, room],
++  )
++  if (found.rowCount !== 1) { res.status(404).json({ error: 'group not observed' }); return }
++  res.json({ workspace: claims.companyId, employee: claims.sub, computer: claims.computerId,
++    assignment: claims.assignmentId, group: room, member: true })
++}))
++
+ // ─── wake stream: server pushes events to the agent's long-running pod ─
+ 
+ runtimeRouter.get('/wake-stream', withAgent(async (c, _req, res) => {

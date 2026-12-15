@@ -1,0 +1,37 @@
+diff --git a/server/src/agents/runtime/server.ts b/server/src/agents/runtime/server.ts
+--- a/server/src/agents/runtime/server.ts
++++ b/server/src/agents/runtime/server.ts
+@@ -222,3 +222,33 @@
++// One current authenticated seat. A roster generation is a precondition, not a bearer grant.
++runtimeRouter.get(['/de-group-resume/:room/tail','/de-group-resume/:room/:sequence/:roster'],withAgent(async(c,req,res)=>{
++  res.setHeader('Cache-Control','private, no-store'); const {room,sequence,roster}=req.params
++  if(typeof room!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(room)||Object.keys(req.query).length||
++      (sequence!==undefined&&(typeof sequence!=='string'||!/^(0|[1-9][0-9]{0,9})$/.test(sequence)||Number(sequence)>2147483647||typeof roster!=='string'||!/^([0-9a-f]{8})(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(roster)))){
++    res.status(400).json({error:'invalid position'});return
++  }
++  const pos=sequence===undefined?null:Number(sequence)
++  const result=await pool.query(`WITH allowed AS MATERIALIZED (
++    SELECT g.company_id,g.id,cm.joined_at,r.revision FROM conversations g
++      JOIN conversation_members cm ON cm.conversation_id=g.id AND cm.company_id=g.company_id
++      JOIN participants p ON p.id=cm.participant_id AND p.company_id=g.company_id
++      JOIN computers d ON d.id=p.computer_id AND d.company_id=p.company_id
++      JOIN de_group_roster_clock r ON r.company_id=g.company_id AND r.conversation_id=g.id
++    WHERE g.company_id=$1 AND g.id=$2 AND g.kind='group' AND p.id=$3 AND p.kind='agent' AND p.departed_at IS NULL
++      AND p.computer_id=$4 AND d.revoked_at IS NULL AND p.runtime_assignment_id=$5 AND ($7::uuid IS NULL OR r.revision=$7))
++    SELECT a.revision,(SELECT COALESCE(max(sequence),0) FROM messages WHERE company_id=a.company_id AND conversation_id=a.id) AS tail,
++      m.id,m.sequence,m.author_id,CASE WHEN m.created_at>=a.joined_at AND m.kind='text' AND m.tool IS NULL AND m.poll IS NULL AND m.attachment IS NULL
++      AND (m.attachments IS NULL OR m.attachments='[]'::jsonb) AND m.quoted_message_id IS NULL AND m.delivery_recipient_id IS NULL AND octet_length(m.body) BETWEEN 1 AND 4000
++      AND EXISTS(SELECT 1 FROM participants h JOIN conversation_members hm ON hm.company_id=h.company_id AND hm.participant_id=h.id
++        WHERE h.company_id=a.company_id AND h.id=m.author_id AND h.kind='human' AND h.departed_at IS NULL AND hm.conversation_id=a.id) THEN m.body END AS text
++    FROM allowed a LEFT JOIN LATERAL (SELECT * FROM messages z WHERE $6::int IS NOT NULL AND z.conversation_id=a.id AND z.company_id=a.company_id AND z.sequence>$6 ORDER BY z.sequence LIMIT 1) m ON true`,
++    [c.companyId,room,c.sub,c.computerId,c.assignmentId,pos,roster??null]);
++  if(result.rowCount!==1){res.status(404).json({error:'history unavailable'});return}
++  const row=result.rows[0],base={workspace:c.companyId,employee:c.sub,computer:c.computerId,assignment:c.assignmentId,group:room,roster:row.revision}
++  if(pos===null){res.json({...base,next:row.tail});return}
++  if(row.tail<pos||(row.id!==null&&row.sequence!==pos+1)){res.status(409).json({error:'position not verified'});return}
++  const message=row.id===null?null:row.text===null?{id:row.id,sequence:row.sequence,skip:true}:{id:row.id,sequence:row.sequence,author:row.author_id,text:row.text};res.json({...base,next:row.sequence??pos,message})
++}))
++
+ // ─── wake stream: server pushes events to the agent's long-running pod ─
+ 
+ runtimeRouter.get('/wake-stream', withAgent(async (c, _req, res) => {

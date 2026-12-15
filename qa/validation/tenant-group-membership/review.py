@@ -1,0 +1,13 @@
+"""Offline audit. Does not start the isolated scene or call Cumora."""
+import hashlib,json
+from collections import Counter
+from pathlib import Path
+here=Path(__file__).resolve().parent;root=here.parents[2];load=lambda p:json.loads(p.read_bytes());h=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
+dirs=[root/p for p in load(here/'review-input.json')['runs']];specs=load(root/'qa/verification/gates.json');counts=[];native=[]
+for i,p in enumerate(dirs):
+    s=load(p/'start.json');r=load(p/'result.json');assert s['id']==r['id']==p.parent.name and r['start_sha256']==h(p/'start.json') and s['fingerprint']==r['fingerprint']==p.name;actual=Counter(x['case'].split('.')[-1] for x in r['items']);expected=Counter(s['identity']['gate']['cases']);assert (actual==expected if i else expected-actual==Counter(['test_unconfigured_group_or_invalid_boot_refused_before_network']) and not actual-expected);counts.append(len(r['items']));assert (r['status'],r['exit_code'])==(('PASS',0) if i%2 else ('FAIL',1))
+    if i%2:assert s['identity']['gate']==specs[s['id']] and all(h(root/f)==v for f,v in s['identity']['inputs'].items()) and all(x['status']=='PASS' for x in r['items'])
+    if i>=2:
+        link=load(p/'scene.json');ref=root/link['path'];assert h(ref)==link['sha256'];n=load(ref);assert n['cleanup_verified'] and link['cleanup'] and link['exit_code']==n['scope_exit'];native.append(n)
+assert counts==[4,5,1,1];old,n=native;assert old['scope_exit']==2 and old['error']['stage']=='outside_install' and not old.get('result');assert n['scope_exit']==0 and n['sources_unchanged'] and n['result']['status']=='PASS';o=n['observations'];g=o['membership'];r=o['install']['receipt'];assert o['install']['receiver_calls']==['authorize','apply','inspect'] and g['target']==r['target'] and g['target']['workspace']!=g['target']['tenant'] and g['digest']==r['config_sha256'] and g['revision']==r['revision'];assert g['membership']=='confirmed' and o['configured_nonmember']=='unconfirmed' and o['outside_install_requests']==0 and not o['group_work_verified'];assert o['wire']==['assignment:200','runtime_identity:200','one_group:200','assignment:200','runtime_identity:200','one_group:404'];assert n['result']['group_posts']==n['result']['model_calls']==o['history_delta']==0
+print(json.dumps(dict(mode='offline_receipt_review',contract_cases=counts[1],native_scenes_passed=counts[3],native_scope_exit_codes=[old['scope_exit'],n['scope_exit']],confirmed_member_reads=1,configured_nonmember_status=404,unconfigured_native_requests=0,group_sends=0,model_calls=0,cleanup_both=True,admin_ui_wired=False,formal_release=False)))

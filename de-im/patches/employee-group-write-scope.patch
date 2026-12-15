@@ -1,0 +1,20 @@
+diff --git a/server/src/agents/runtime/server.ts b/server/src/agents/runtime/server.ts
+--- a/server/src/agents/runtime/server.ts
++++ b/server/src/agents/runtime/server.ts
+@@ -254,6 +254,16 @@
+       typeof b.text!=='string'||!b.text.length||Buffer.byteLength(b.text)>4096||b.text!==b.text.trim()||b.text.startsWith('-')||/[\u0000-\u001f\u007f\uFEFF\\]|<\/?(?:tool_call|function_call)>/iu.test(b.text)) {
+     res.status(400).json({error:'invalid explicit reply'}); return
+   }
++  // Hide missing, foreign and no-longer-member groups before native CLI work or quote resolution.
++  // This read is not a grant. The employee, roster and message checks still run in the write transaction.
++  const visible=await pool.query(`SELECT 1 FROM conversations g
++    JOIN conversation_members m ON m.company_id=g.company_id AND m.conversation_id=g.id
++    JOIN participants p ON p.company_id=m.company_id AND p.id=m.participant_id
++    JOIN computers d ON d.company_id=p.company_id AND d.id=p.computer_id
++    WHERE g.company_id=$1 AND g.id=$2 AND g.kind='group' AND p.id=$3 AND p.kind='agent'
++      AND p.departed_at IS NULL AND d.id=$4 AND d.revoked_at IS NULL AND p.runtime_assignment_id=$5`,
++    [c.companyId,b.room,c.sub,c.computerId,c.assignmentId])
++  if (visible.rowCount!==1) { res.status(404).json({error:'group not available',code:'DE_GROUP_NOT_AVAILABLE'}); return }
+   const r=await submitDeGroup(c,b)
+   const known=['DE_GROUP_CHANGED','DE_GROUP_ROSTER_CHANGED','DE_GROUP_BASELINE_REQUIRED']
+   // Never return a CLI error containing text from other messages.

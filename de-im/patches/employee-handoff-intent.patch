@@ -1,0 +1,69 @@
+diff --git a/server/src/api/router.ts b/server/src/api/router.ts
+--- a/server/src/api/router.ts
++++ b/server/src/api/router.ts
+@@ -9,6 +9,7 @@
+  * references participants with `ON DELETE RESTRICT`.
+  */
+ import { Router, json, type Request, type Response, type NextFunction } from 'express'
++import { applyHandoff, handoffReceipt, parseHandoff } from './de-handoff.js'
+ import { isProviderProfileId } from '../agents/computer/provider-profiles.js'
+ import { InvalidModelIdError, parseModelId } from '../agents/computer/model-id.js'
+ import type { PoolClient } from 'pg'
+@@ -1214,4 +1215,13 @@
+ }
++// Optional DE control bridge: workspace owner and the independently pinned lease signer are both required.
++api.post('/de-handoffs', safe(async(req,res)=>{
++  const {companyId}=await requireCompanyRole(req,OWNER_ONLY);res.setHeader('Cache-Control','private, no-store');const b=parseHandoff(req.body,companyId)
++  if(!b){res.status(400).json({error:'invalid handoff'});return}const r=await applyHandoff(b,req.body.signature);res.status(r.code).json(r.result??{error:'handoff not applied'})
++}))
++api.get('/de-handoffs/:intent', safe(async(req,res)=>{
++  const {companyId}=await requireCompanyRole(req,OWNER_ONLY);res.setHeader('Cache-Control','private, no-store');const r=await handoffReceipt(companyId,String(req.params.intent));if(!r){res.status(404).json({error:'receipt unavailable'});return}res.json(r)
++}))
++
+ // Assign an agent to a computer (move between Cumora Cloud and a paired
+ // machine), choosing its engine (owner/admin).
+ api.post('/agents/:id/computer', safe(async (req, res) => {
+diff --git a/server/src/api/de-handoff.ts b/server/src/api/de-handoff.ts
+new file mode 100644
+--- /dev/null
++++ b/server/src/api/de-handoff.ts
+@@ -0,0 +1,39 @@
++// Guarded handoff for an existing paired-to-paired placement. No independent activation grant.
++import { createHash, createPublicKey, verify } from 'node:crypto'
++import { pool } from '../db/pool.js'
++import { resolveComputerAssignment } from '../agents/computer/registry.js'
++import type { PoolClient } from 'pg'
++
++type Target={tenant:string;employee:string;host:string;instance:string;im:string}
++type Body={type:string;id:string;workspace:string;source:Target;destination:Target;source_assignment:string;generation:number;starts_ms:number;expires_ms:number}
++const uuid=(x:unknown)=>typeof x==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(x)
++const ident=(x:unknown)=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/.test(x)
++const shape=(x:unknown,k:string)=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sort().join(' ')===k
++const target=(x:Target)=>shape(x,'employee host im instance tenant')&&Object.values(x).every(ident)
++const canon=(x:unknown):string=>x===null||typeof x!=='object'?JSON.stringify(x):'{'+Object.keys(x).sort().map(k=>JSON.stringify(k)+':'+canon((x as Record<string,unknown>)[k])).join(',')+'}'
++function windowOK(b:Body){const now=Date.now();return b.starts_ms<=now&&now<b.expires_ms}
++export function parseHandoff(env:{body:Body;signature:string},ws:string){
++ if(!shape(env,'body signature')||typeof env.signature!=='string'||!/^[0-9a-f]{128}$/.test(env.signature))return null
++ const b=env.body
++ if(!shape(b,'destination expires_ms generation id source source_assignment starts_ms type workspace')||b.type!=='de-im-handoff/1'||!uuid(b.id)||!uuid(b.source_assignment)||b.workspace!==ws||!ident(ws)||!target(b.source)||!target(b.destination)||b.source.tenant!==b.destination.tenant||b.source.employee!==b.destination.employee||b.source.im!==b.destination.im||b.source.instance===b.destination.instance||b.source.host===b.destination.host||!Number.isSafeInteger(b.generation)||b.generation<2||!Number.isSafeInteger(b.starts_ms)||!Number.isSafeInteger(b.expires_ms)||b.starts_ms<=0||b.expires_ms<=b.starts_ms||b.expires_ms-b.starts_ms>300000)return null
++ return b
++}
++export async function handoffReceipt(ws:string,id:string,db:Pick<PoolClient,'query'>=pool){
++ if(!uuid(id))return null
++ const r=await db.query(`SELECT json_build_object('id',r.id,'workspace',r.workspace,'employee',r.employee,'source',r.source,'old_assignment',r.old_assignment,'destination',r.destination,'new_assignment',r.new_assignment,'digest',r.digest) AS receipt,
++ json_build_object('device',p.computer_id,'assignment',p.runtime_assignment_id) AS current FROM de_handoff_receipt r JOIN participants p ON p.id=r.employee AND p.company_id=r.workspace AND p.kind='agent' AND p.departed_at IS NULL WHERE r.workspace=$1 AND r.id=$2`,[ws,id]);return r.rowCount===1?r.rows[0]:null
++}
++export async function applyHandoff(b:Body,sig:string){
++ const db=await pool.connect();try{
++  await db.query('BEGIN');const stop=async(code:number)=>{await db.query('ROLLBACK');return {code,result:null}};const bytes=Buffer.from(canon(b),'utf8'),digest=createHash('sha256').update(bytes).digest('hex')
++  const keys=await db.query(`SELECT lease_public FROM de_handoff_trust WHERE workspace=$1 AND tenant=$2 FOR SHARE`,[b.workspace,b.source.tenant]);if(keys.rowCount!==1)return await stop(403)
++  const key=createPublicKey({key:Buffer.from('302a300506032b6570032100'+keys.rows[0].lease_public,'hex'),format:'der',type:'spki'});if(!verify(null,bytes,key,Buffer.from(sig,'hex')))return await stop(403)
++  const existing=await handoffReceipt(b.workspace,b.id,db);if(existing){if(existing.receipt.digest!==digest)return await stop(409);await db.query('COMMIT');return {code:200,result:existing}}
++  if(!windowOK(b))return await stop(409)
++  const src=await db.query(`SELECT engine,engine_inherit,provider_profile FROM participants WHERE id=$1 AND company_id=$2 AND computer_id=$3 AND runtime_assignment_id=$4 AND kind='agent' AND departed_at IS NULL FOR UPDATE`,[b.source.im,b.workspace,b.source.instance,b.source_assignment]);if(src.rowCount!==1)return await stop(409)
++  const config=src.rows[0];const dst=await resolveComputerAssignment({companyId:b.workspace,computerId:b.destination.instance,engine:config.engine,inherit:config.engine_inherit,strictEngine:true,providerProfile:config.provider_profile},db)
++  if(!dst||!['local','vps'].includes(dst.kind))return await stop(409)
++  const p=await db.query(`UPDATE participants SET computer_id=$1,engine=$2 WHERE id=$3 AND company_id=$4 AND computer_id=$5 AND runtime_assignment_id=$6 AND departed_at IS NULL AND clock_timestamp()<to_timestamp($7::double precision/1000) RETURNING runtime_assignment_id`,[b.destination.instance,dst.engine,b.source.im,b.workspace,b.source.instance,b.source_assignment,b.expires_ms]);if(p.rowCount!==1||p.rows[0].runtime_assignment_id===b.source_assignment)return await stop(409)
++  await db.query('INSERT INTO de_handoff_receipt(id,workspace,employee,digest,source,old_assignment,destination,new_assignment,generation) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[b.id,b.workspace,b.source.im,digest,b.source.instance,b.source_assignment,b.destination.instance,p.rows[0].runtime_assignment_id,b.generation]);const receipt=await handoffReceipt(b.workspace,b.id,db);if(!receipt)return await stop(409);await db.query('COMMIT');return {code:200,result:receipt}
++ }catch(e){await db.query('ROLLBACK').catch(()=>{});if((e as {code?:string}).code==='23505')return {code:409,result:null};throw e}finally{db.release()}
++}

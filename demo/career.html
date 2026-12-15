@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="same-origin">
+<title>数字员工入职与离职</title>
+<style>
+  :root {
+    color-scheme: light;
+    --canvas: #f3f7f6; --paper: #fff; --ink: #132d2a; --muted: #465f5a;
+    --line: #dbe7e3; --field: #8da8a1; --accent: #12614e; --accent-hover: #0b4d3e;
+    --mint: #e5f5ee; --night: #15312c; --night-muted: #c7ded6; --night-line: #45685e;
+    --warning: #704508; --warning-bg: #fff4db; --danger: #9a2c36;
+    font: 100%/1.55 system-ui, "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--canvas); color: var(--ink); }
+  button, input, select { font: inherit; }
+  button, a { touch-action: manipulation; }
+  :focus-visible { outline: 3px solid #178b73; outline-offset: 3px; }
+  p, h1, h2, dl, dd { margin: 0; }
+  svg { width: 1.25em; height: 1.25em; flex: none; }
+  .wrap { width: min(calc(100% - 2rem), 72rem); margin-inline: auto; }
+  .masthead { background: var(--paper); border-bottom: 1px solid var(--line); }
+  .masthead .wrap { min-height: 4rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; padding-block: .45rem; }
+  .brand { display: flex; align-items: center; gap: .75rem; font-weight: 700; }
+  .brand-mark { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: .7rem; background: var(--accent); color: #fff; }
+  .brand-mark svg { width: 1.25rem; height: 1.25rem; }
+  .workspace { color: var(--muted); font-size: .875rem; }
+  .intro { padding-block: clamp(1.5rem, 5vw, 3.5rem) 1.5rem; }
+  .eyebrow { color: var(--accent); font-size: .8125rem; letter-spacing: .13em; font-weight: 750; }
+  h1 { font-size: clamp(2rem, 5.5vw, 3.5rem); line-height: 1.15; letter-spacing: -.035em; margin-block: .38rem .6rem; }
+  .subtitle { color: var(--muted); max-width: 44ch; }
+  .mode { margin-block: 0 1rem; background: var(--warning-bg); color: var(--warning); border: 1px solid #e6cf9b; border-radius: .8rem; padding: .625rem 1rem; }
+  .grid { display: grid; gap: 1rem; align-items: start; }
+  .panel { min-width: 0; background: var(--paper); border: 1px solid var(--line); border-radius: 1rem; padding: clamp(1rem, 3vw, 1.75rem); box-shadow: 0 3px 12px #15312c08; }
+  .rail { display: grid; gap: 1rem; min-width: 0; }
+  .section-id { color: var(--accent); font-size: .75rem; letter-spacing: .13em; font-weight: 750; }
+  h2 { font-size: 1.25rem; line-height: 1.35; }
+  .section-id + h2 { margin-top: .25rem; }
+  .section-note { margin-top: .35rem; color: var(--muted); font-size: .875rem; }
+  .fields { display: grid; gap: 1rem; margin-top: 1.125rem; }
+  .field { display: grid; gap: .3rem; align-content: start; min-width: 0; }
+  label { font-size: .9375rem; font-weight: 700; }
+  input, select { width: 100%; min-width: 0; min-height: 2.875rem; padding: .5rem .75rem; border: 1px solid var(--field); border-radius: .55rem; background: var(--paper); color: var(--ink); }
+  select { padding-right: 1.25rem; }
+  input:disabled, select:disabled { background: #f1f5f3; color: #536861; border-color: #c3d0cc; opacity: 1; }
+  [aria-invalid="true"] { border-color: var(--danger); }
+  .helper, .field-error { font-size: .8125rem; color: var(--muted); }
+  .field-error { color: var(--danger); font-weight: 650; }
+  .facts { display: flex; flex-wrap: wrap; gap: .65rem 1.5rem; margin-top: 1.125rem; padding: .75rem .875rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--canvas); }
+  .facts div { display: grid; gap: .05rem; }
+  .facts dt, .receipt dt { font-size: .8125rem; }
+  .facts dt { color: var(--muted); }
+  .facts dd { font-weight: 650; font-size: .9375rem; overflow-wrap: anywhere; }
+  .actions { display: flex; align-items: stretch; flex-wrap: wrap; gap: .5rem; margin-top: 1.125rem; }
+  .button { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; min-height: 2.75rem; padding: .55rem 1rem; border: 1px solid transparent; border-radius: .65rem; text-align: center; text-decoration: none; font-weight: 700; cursor: pointer; transition: background-color 150ms, border-color 150ms; }
+  .primary { background: var(--accent); color: #fff; }
+  .primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .secondary { background: var(--paper); color: var(--accent); border-color: var(--field); }
+  .secondary:hover:not(:disabled) { background: var(--mint); }
+  .button:disabled { background: #e8eeec; color: #51665f; border-color: #d6e3df; cursor: not-allowed; }
+  .form-note { min-height: 1.4rem; margin-top: .65rem; }
+  .problem { color: var(--danger); background: #fff0f1; padding: .65rem .8rem; border-radius: .55rem; margin-top: .5rem; overflow-wrap: anywhere; }
+  .problem:empty { display: none; }
+  .status { background: var(--night); color: #fff; border: 0; }
+  .status .section-id, .status .section-note { color: var(--night-muted); }
+  .status-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .5rem; }
+  .chip { display: inline-flex; align-items: center; gap: .4rem; padding: .25rem .65rem; background: #294c43; border: 1px solid var(--night-line); border-radius: 2rem; font-size: .8125rem; font-weight: 700; }
+  .chip::before { content: ''; width: .45rem; height: .45rem; flex: none; border-radius: 50%; background: currentColor; }
+  .chip[data-kind="online"] { color: #c0ffdf; }
+  .chip[data-kind="error"] { color: #ffd5dc; }
+  .chip:is([data-kind="deploying"], [data-kind="offboarding"]) { color: #ffedbd; }
+  .live { margin-top: .9rem; min-height: 4rem; overflow-wrap: anywhere; }
+  .live-label { color: var(--night-muted); font-size: .8125rem; }
+  #stage { margin-top: .2rem; font-weight: 650; }
+  .receipt { display: grid; gap: .45rem; border-block-start: 1px solid var(--night-line); padding-block-start: .65rem; margin-top: .6rem; }
+  .receipt div { display: grid; grid-template-columns: minmax(4.5rem, .55fr) minmax(0, 1fr); gap: .6rem; }
+  .receipt dt { color: var(--night-muted); }
+  .receipt dd { font-size: .875rem; overflow-wrap: anywhere; }
+  .status-actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .85rem; }
+  .status .primary { background: #b8f4d8; color: #143c31; }
+  .status .primary:hover { background: #d4ffed; }
+  .status .secondary { background: transparent; border-color: #88ab9f; color: #fff; }
+  .status .secondary:hover:not(:disabled) { background: #294c43; }
+  .status .secondary:disabled { color: #c7ded6; border-color: var(--night-line); }
+  .status :focus-visible { outline-color: #a5f1d4; }
+  .port { margin-top: .85rem; display: grid; gap: .5rem; }
+  .port input { font-size: .875rem; }
+  .port .button { justify-self: start; }
+  .status #copy-message { color: var(--night-muted); font-size: .8125rem; }
+  .question-list { margin: .625rem 0 0; padding: 0; list-style: none; }
+  .question-list li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .65rem; align-items: start; padding: .575rem 0; border-block-start: 1px solid var(--line); font-size: .9375rem; }
+  .question-list b { background: var(--mint); color: var(--accent); border-radius: .35rem; padding: .12rem .38rem; font-size: .75rem; white-space: nowrap; }
+  .danger { background: var(--danger); color: #fff; }
+  .danger:hover:not(:disabled) { background: #81232b; }
+  dialog.panel { width: min(calc(100% - 2rem), 33rem); max-height: calc(100% - 2rem); color: var(--ink); }
+  dialog::backdrop { background: #11282399; }
+  #offboard-consequences { margin-top: .75rem; }
+  .footnote { margin-block: 1rem 1.75rem; color: var(--muted); font-size: .8125rem; }
+  @media (min-width: 31rem) { .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } .field:first-child { grid-column: 1 / -1; } }
+  @media (min-width: 55rem) { .grid { grid-template-columns: minmax(0, 1.28fr) minmax(0, 1fr); } }
+  @media (prefers-reduced-motion: reduce) { .button { transition: none; } }
+</style>
+</head>
+<body>
+<header class="masthead">
+  <div class="wrap">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="16" height="14" rx="3"/><path d="M9 3v5m6-5v5m-7 8h8m-7-4h.01m6 0h.01"/></svg></span>数字员工管理</div>
+    <span class="workspace">租户 A · 员工工作台</span>
+  </div>
+</header>
+<main class="wrap">
+  <div class="intro">
+    <p class="eyebrow">员工配置、部署与离职</p>
+    <h1>数字员工入职与离职</h1>
+    <p class="subtitle">选择服务器和岗位权限。入职后可在官方 Cumora 开始私聊；无需继续工作时，可从此页办理离职。</p>
+  </div>
+  <p class="mode" id="mode" hidden><strong>演练模式</strong> · 使用模拟模型响应，不请求真实模型。</p>
+  <div class="grid">
+    <section class="panel" aria-labelledby="config-title">
+      <p class="section-id">01 / 配置</p>
+      <h2 id="config-title">员工资料</h2>
+      <form id="config-form" novalidate>
+        <div class="fields">
+          <div class="field">
+            <label for="name">显示名</label>
+            <input id="name" type="text" placeholder="例如：销售顾问小禾" autocomplete="off" required disabled aria-describedby="name-note name-error">
+            <p class="helper" id="name-note">会显示在 Cumora 中，支持中文，1–24 个字符。</p>
+            <p id="name-error" class="field-error" hidden></p>
+          </div>
+          <div class="field">
+            <label for="server">部署服务器</label>
+            <select id="server" required disabled aria-describedby="server-note server-error"><option value="">请选择服务器</option></select>
+            <p class="helper" id="server-note">当前仅支持本机 WSL。</p>
+            <p id="server-error" class="field-error" hidden></p>
+          </div>
+          <div class="field">
+            <label for="capability">员工能力</label>
+            <select id="capability" required disabled aria-describedby="capability-note capability-error">
+              <option value="" disabled>请选择员工能力</option>
+              <option value="weekly">销售顾问（可读演示周报）</option>
+              <option value="intro">仅对话（不读销售数据）</option>
+            </select>
+            <p class="helper" id="capability-note">选择后可查看岗位边界。</p>
+            <p id="capability-error" class="field-error" hidden></p>
+          </div>
+        </div>
+        <dl class="facts" aria-label="固定配置">
+          <div><dt>租户</dt><dd>A</dd></div>
+          <div><dt>负责人</dt><dd>A-backup</dd></div>
+          <div><dt>模型</dt><dd>gpt-6.2-sol</dd></div>
+        </dl>
+        <div class="actions">
+          <button id="onboard" class="button primary" type="button" disabled>一键入职 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+          <button id="save" class="button secondary" type="button" disabled>保存草稿</button>
+        </div>
+        <p id="form-note" class="helper form-note" role="status">正在读取配置…</p>
+        <p id="request-error" class="problem" role="alert"></p>
+      </form>
+    </section>
+    <div class="rail">
+      <section class="panel status" aria-labelledby="status-title">
+        <div class="status-head">
+          <div><p class="section-id">02 / 员工状态</p><h2 id="status-title">服务端回执</h2></div>
+          <span id="phase" class="chip">正在读取</span>
+        </div>
+        <div class="live" role="status">
+          <p class="live-label" id="stage-label">服务端阶段</p>
+          <p id="stage">等待状态回读</p>
+          <p id="state-error" class="section-note" hidden></p>
+        </div>
+        <dl id="proof" class="receipt" aria-label="入职核验结果" hidden>
+          <div><dt>显示名</dt><dd id="proof-name"></dd></div>
+          <div><dt>员工</dt><dd id="proof-employee"></dd></div>
+          <div><dt>设备</dt><dd id="proof-device"></dd></div>
+          <div><dt>配置档案</dt><dd id="proof-profile"></dd></div>
+          <div><dt>SSH 验证</dt><dd id="proof-ssh"></dd></div>
+          <div><dt>心跳</dt><dd id="proof-heartbeat"></dd></div>
+        </dl>
+        <dl id="departure" class="receipt" aria-label="离职清理结果" hidden>
+          <div><dt>Agent 已停止</dt><dd id="departure-agent_stopped"></dd></div>
+          <div><dt>工作区已移除</dt><dd id="departure-workspace_removed"></dd></div>
+          <div><dt>安装已移除</dt><dd id="departure-install_removed"></dd></div>
+          <div><dt>设备已撤销</dt><dd id="departure-device_revoked"></dd></div>
+          <div><dt>聊天历史保留</dt><dd id="departure-history_preserved"></dd></div>
+        </dl>
+        <p class="section-note" id="chat-note" hidden></p>
+        <div class="status-actions">
+          <a id="chat" class="button primary" hidden>进入官方 Cumora <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+          <a id="history" class="button secondary" hidden>查看聊天历史（只读）</a>
+          <button id="offboard" class="button danger" type="button" aria-describedby="offboard-note" hidden disabled>办理离职</button>
+          <button id="refresh" class="button secondary" type="button" disabled>刷新状态</button>
+        </div>
+        <p class="section-note" id="offboard-note" hidden>离职将停止员工、撤销设备、移除工作区和安装；保留企业聊天历史，但不再接收新工作。</p>
+        <div id="port-fallback" class="port" hidden>
+          <label for="chat-url">官方 Cumora 地址（不同端口）</label>
+          <input id="chat-url" type="text" readonly spellcheck="false" aria-describedby="chat-note copy-message">
+          <button id="copy-url" class="button secondary" type="button">复制入口地址</button>
+          <p id="copy-message" role="status"></p>
+        </div>
+      </section>
+      <section class="panel" aria-labelledby="questions-title">
+        <p class="section-id">03 / 对话与权限</p>
+        <h2 id="questions-title">自由对话与岗位边界</h2>
+        <p class="section-note">在 Cumora 私聊中可输入自由文本，不限固定题目，也不设本地总次数。真实模式会将当前消息与本次私聊的有限上下文发往真实模型；不会读取其他会话或执行写操作。</p>
+        <p class="section-note" id="questions-note" role="status">等待读取岗位权限。</p>
+        <ul class="question-list" aria-label="合成验收示例" role="list">
+          <li><b>首问</b><span>我们把本次销售演练叫作青禾七号。请只回复这个代号。</span></li>
+          <li><b>追问</b><span>刚才约定的代号是什么？只回复代号。</span></li>
+        </ul>
+      </section>
+    </div>
+  </div>
+  <p class="footnote">管理页不发送消息。验收请只用上述合成示例，不要输入客户资料或凭据。</p>
+</main>
+<dialog id="offboard-dialog" class="panel" aria-labelledby="offboard-title" aria-describedby="offboard-consequences">
+  <h2 id="offboard-title">确认办理离职？</h2>
+  <p class="section-note" id="offboard-target"></p>
+  <p id="offboard-consequences">确认后将停止这位员工的 Agent、撤销绑定设备，并移除专属工作区和安装。员工将不再接收新工作。企业聊天历史会保留，仍在此席位的企业成员可以查看既有消息。</p>
+  <div class="actions">
+    <button id="offboard-cancel" class="button secondary" type="button" autofocus>取消</button>
+    <button id="offboard-confirm" class="button danger" type="button">确认离职</button>
+  </div>
+</dialog>
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const name = $('name'), server = $('server'), capability = $('capability');
+  const save = $('save'), onboard = $('onboard'), refresh = $('refresh'), chat = $('chat');
+  const offboard = $('offboard'), dialog = $('offboard-dialog'), history = $('history');
+  const phaseText = { draft: '草稿', saved: '待入职', deploying: '入职中', online: '在线', offboarding: '离职清理中', departed: '已离职', error: '操作失败' };
+  const cleanup = ['agent_stopped', 'workspace_removed', 'install_removed', 'device_revoked', 'history_preserved'];
+  const fixes = {
+    INVALID_NAME: '请使用 1–24 个汉字、英文字母或数字，可用空格、下划线和连字符。',
+    INVALID_CAPABILITY: '请重新选择员工能力。',
+    SERVER_UNAVAILABLE: '请刷新状态，确认本机 WSL 可用。'
+  };
+  let state = null, busy = '', mustRead = false, poll = null;
+  let confirmedTarget = null, offboardPending = false;
+
+  function text(id, value) {
+    if ($(id).textContent !== value) $(id).textContent = value;
+  }
+  function config() {
+    return { name: name.value.trim(), server: server.value, capability: capability.value };
+  }
+  function dirty() {
+    const current = config();
+    return state && Object.keys(current).some(key => current[key] !== state.config[key]);
+  }
+  function editable() {
+    return state && ['draft', 'saved'].includes(state.phase) && !busy && !mustRead;
+  }
+  function controls() {
+    for (const field of [name, server, capability, save, onboard]) field.disabled = !editable();
+    offboard.disabled = offboard.hidden || Boolean(busy);
+    refresh.disabled = Boolean(busy);
+    const note = busy || (mustRead ? '请先刷新状态，确认服务端记录后再操作。' :
+      state?.phase === 'deploying' ? '入职中，页面会自动回读服务端状态。' :
+      state?.phase === 'online' ? '员工已入职，配置已锁定。' :
+      state?.phase === 'offboarding' ? '离职清理中，页面会自动回读服务端状态。' :
+      state?.phase === 'departed' ? '员工已离职，不再接收新工作。' :
+      state?.phase === 'error' ? '操作未完成。请查看服务端错误并联系演示负责人。' :
+      dirty() ? '有未保存的修改；一键入职会先保存。刷新会回读并替换未保存的修改。' :
+      state?.phase === 'saved' ? '已保存草稿，可以一键入职。' :
+      '可先保存草稿，也可直接一键入职。');
+    text('form-note', note);
+  }
+  function showScope() {
+    const scope = capability.value === 'weekly' ? '销售顾问可按需只读查询演示周报（总计、分区域）。' :
+      capability.value === 'intro' ? '仅对话，不查询销售数据或调用工具。' : '';
+    text('capability-note', scope || '选择后可查看岗位边界。');
+    text('questions-note', scope ? `当前岗位边界：${scope}` : '请先选择员工能力。');
+  }
+  function fieldError(field, message = '') {
+    const id = `${field.id}-error`;
+    text(id, message);
+    $(id).hidden = !message;
+    if (message) field.setAttribute('aria-invalid', 'true');
+    else field.removeAttribute('aria-invalid');
+  }
+  function setInputs() {
+    const selected = state.config;
+    name.value = selected.name ?? '';
+    server.replaceChildren(new Option('请选择服务器', ''));
+    let hasExample = false;
+    for (const { id, label, enabled } of state.servers) {
+      if (!id) continue;
+      const available = id === 'wsl-local' && enabled === true;
+      const option = new Option(`${label}${available ? '' : '（不可用）'}`, id);
+      option.disabled = !available;
+      server.add(option);
+      if (id !== 'wsl-local' && !available) hasExample = true;
+    }
+    if (!hasExample) {
+      const example = new Option('云端示例服务器（不可用）', '__example__');
+      example.disabled = true;
+      server.add(example);
+    }
+    server.value = [...server.options].some(option => option.value === selected.server) ? selected.server : '';
+    const wslEnabled = state.servers.some(({ id, enabled }) => id === 'wsl-local' && enabled === true);
+    text('server-note', wslEnabled ? '当前仅支持本机 WSL。' : '本机 WSL 暂不可用，请刷新状态。');
+    capability.value = ['weekly', 'intro'].includes(selected.capability) ? selected.capability : '';
+    for (const field of [name, server, capability]) fieldError(field);
+    showScope();
+  }
+  function validate(next) {
+    const checks = [
+      [name, !next.name || [...next.name].length > 24 ? '请输入 1–24 个字符的显示名。' : ''],
+      [server, next.server !== 'wsl-local' || server.selectedOptions[0]?.disabled ? '请在下拉框中选择可用的本机 WSL。' : ''],
+      [capability, !['weekly', 'intro'].includes(next.capability) ? '请选择员工能力。' : '']
+    ];
+    for (const [field, message] of checks) fieldError(field, message);
+    const invalid = checks.find(([, message]) => message);
+    if (invalid) invalid[0].focus();
+    return !invalid;
+  }
+  function given(value) {
+    if (value === true) return '已确认';
+    if (value === false) return '未确认';
+    return (typeof value === 'string' && value) || (typeof value === 'number' && String(value)) || '未提供';
+  }
+  function offboardTarget() {
+    const proof = state?.proof;
+    if (state?.phase !== 'online' || mustRead || offboardPending || !Number.isInteger(state.revision) ||
+        typeof proof?.profile !== 'string' || !proof.profile || typeof proof.device !== 'string' || !proof.device) return null;
+    return { revision: state.revision, profile: proof.profile, device: proof.device, confirm: true };
+  }
+  function renderStatus() {
+    $('mode').hidden = state?.mode !== 'rehearsal';
+    const phase = state?.phase;
+    const rehearsal = state?.mode === 'rehearsal';
+    const status = phase === 'online' && rehearsal ? '演练完成' : phaseText[phase];
+    $('phase').dataset.kind = mustRead ? 'error' : phase || '';
+    text('phase', mustRead ? '待刷新' : status || '正在读取');
+    text('stage-label', mustRead && state ? '上次回读的阶段' : '服务端阶段');
+    text('stage', state ? state.stage || '未提供阶段说明' : mustRead ? '尚未读取到服务端状态' : '等待状态回读');
+    const problem = state?.error;
+    text('state-error', problem ? `服务端错误：${problem}` : '');
+    $('state-error').hidden = !problem;
+    const ready = phase === 'online' && !mustRead && !offboardPending;
+    const proof = ready && state.proof;
+    $('proof').hidden = !proof;
+    if (proof) {
+      text('proof-name', given(proof.display_name));
+      text('proof-employee', given(proof.employee));
+      text('proof-device', given(proof.device));
+      text('proof-profile', given(proof.profile));
+      text('proof-ssh', proof.ssh_verified === true ? '已验证' : '未确认');
+      text('proof-heartbeat', given(proof.heartbeat));
+    }
+    const departed = phase === 'departed' && !mustRead;
+    const departure = departed && state.departure;
+    $('departure').hidden = !departure;
+    if (departure) for (const key of cleanup) text(`departure-${key}`, given(departure[key]));
+    history.hidden = !departed || state.history_url !== '/im/history';
+    if (history.hidden) history.removeAttribute('href');
+    else history.setAttribute('href', state.history_url);
+    offboard.hidden = !offboardTarget();
+    $('offboard-note').hidden = offboard.hidden;
+    chat.hidden = true;
+    chat.removeAttribute('href');
+    $('port-fallback').hidden = true;
+    $('chat-url').value = '';
+    $('chat-note').hidden = true;
+    text('copy-message', '');
+    if (!ready) return;
+    let url;
+    const raw = state.chat_url;
+    if (typeof raw === 'string' && raw.trim()) {
+      try { url = new URL(raw, location.href); } catch { /* No usable entrance. */ }
+    }
+    if (url && !url.username && !url.password && url.origin === location.origin && /^https?:$/.test(url.protocol)) {
+      chat.setAttribute('href', raw);
+      chat.hidden = false;
+    } else if (url && !url.username && !url.password && url.protocol === location.protocol && url.hostname === location.hostname && url.port !== location.port) {
+      $('chat-url').value = url.href;
+      $('port-fallback').hidden = false;
+      $('chat-note').hidden = false;
+      text('chat-note', '不同端口不能从此页直接跳转。请复制地址，粘贴到浏览器地址栏后打开。');
+    } else {
+      $('chat-note').hidden = false;
+      text('chat-note', '入口地址不可用，请刷新状态。');
+    }
+  }
+  async function api(path, data) {
+    const post = data !== undefined;
+    const response = await fetch(path, {
+      method: post ? 'POST' : 'GET',
+      headers: post ? { 'Accept': 'application/json', 'Content-Type': 'application/json' } : { 'Accept': 'application/json' },
+      body: post ? JSON.stringify(data) : undefined,
+      credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+      signal: AbortSignal.timeout(post ? 120_000 : 10_000)
+    });
+    const value = await response.json().catch(() => null);
+    if (!response.ok) {
+      const detail = typeof value?.error === 'string' ? value.error : `HTTP ${response.status}`;
+      throw Object.assign(new Error(detail), { status: response.status });
+    }
+    if (!value || !Object.hasOwn(phaseText, value.phase) || !Number.isInteger(value.revision) ||
+        !value.config || !Array.isArray(value.servers) || !['real', 'rehearsal'].includes(value.mode)) {
+      throw new Error('INVALID_STATE');
+    }
+    return value;
+  }
+  function accept(next) {
+    state = next;
+    mustRead = false;
+    setInputs();
+    renderStatus();
+  }
+  function planRead() {
+    clearTimeout(poll);
+    if (['deploying', 'offboarding'].includes(state?.phase) && !mustRead) poll = setTimeout(() => read(true), 1100);
+  }
+  async function read(automatic = false) {
+    if (busy) return;
+    clearTimeout(poll);
+    busy = automatic ? '正在回读执行进度…' : '正在读取服务端状态…';
+    text('request-error', '');
+    controls();
+    try {
+      accept(await api('/api/state'));
+    } catch (error) {
+      mustRead = true;
+      text('request-error', `无法回读服务端状态${error.status ? `（${error.message}）` : ''}。请点击“刷新状态”重试。`);
+      renderStatus();
+    } finally {
+      busy = '';
+      controls();
+      planRead();
+    }
+  }
+  async function write(start) {
+    if (!editable()) return;
+    const next = config();
+    text('request-error', '');
+    if (!validate(next)) return;
+    let action = '保存草稿';
+    const shouldSave = !start || dirty() || state.phase !== 'saved';
+    clearTimeout(poll);
+    busy = shouldSave ? '正在保存草稿…' : '正在提交入职请求…';
+    controls();
+    try {
+      if (shouldSave) {
+        accept(await api('/api/save', { revision: state.revision, config: next }));
+      }
+      if (start && state.phase === 'saved') {
+        action = '提交入职';
+        busy = '正在提交入职请求…';
+        controls();
+        accept(await api('/api/onboard', { revision: state.revision }));
+      } else if (start) {
+        text('request-error', '服务端未确认草稿已保存，本次没有提交入职。请刷新状态。');
+      }
+    } catch (error) {
+      mustRead = !error.status || error.status === 409 || error.status >= 500;
+      const result = error.status ? `失败（${error.message}）` : '请求结果未确认';
+      const retry = mustRead ? '请刷新状态；页面不会自动重试。' :
+        Object.hasOwn(fixes, error.message) ? fixes[error.message] : '请检查配置后再试。';
+      text('request-error', `${action}：${result}。${retry}`);
+      renderStatus();
+    } finally {
+      busy = '';
+      controls();
+      planRead();
+    }
+  }
+  async function submitOffboard() {
+    if (!dialog.open || busy || !confirmedTarget) return;
+    const target = confirmedTarget, current = offboardTarget();
+    confirmedTarget = null;
+    dialog.close();
+    if (!current || Object.keys(target).some(key => target[key] !== current[key])) {
+      text('request-error', '员工记录已变更。请刷新状态并重新确认。');
+      return;
+    }
+    clearTimeout(poll);
+    busy = '正在提交离职请求…';
+    offboardPending = true;
+    text('request-error', '');
+    renderStatus();
+    controls();
+    try {
+      const next = await api('/api/offboard', target);
+      if (!['offboarding', 'departed'].includes(next.phase)) throw new Error('INVALID_OFFBOARD_STATE');
+      accept(next);
+    } catch (error) {
+      mustRead = true;
+      const result = error.status ? `失败（${error.message}）` : '请求结果未确认';
+      text('request-error', `办理离职：${result}。请刷新状态；页面不会自动重试。`);
+    } finally {
+      offboardPending = false;
+      busy = '';
+      renderStatus();
+      controls();
+      planRead();
+    }
+  }
+  for (const field of [name, server, capability]) {
+    field.addEventListener(field === name ? 'input' : 'change', () => {
+      fieldError(field);
+      if (field === capability) showScope();
+      controls();
+    });
+  }
+  $('config-form').addEventListener('submit', event => event.preventDefault());
+  save.addEventListener('click', () => write(false));
+  onboard.addEventListener('click', () => write(true));
+  offboard.addEventListener('click', () => {
+    const target = offboardTarget();
+    if (busy || dialog.open || !target) return;
+    confirmedTarget = target;
+    text('offboard-target', `员工：${given(state.proof.display_name ?? state.config.name)}；设备：${target.device}`);
+    dialog.showModal();
+  });
+  function cancelOffboard() {
+    confirmedTarget = null;
+    dialog.close();
+  }
+  dialog.addEventListener('cancel', event => { event.preventDefault(); cancelOffboard(); });
+  $('offboard-cancel').addEventListener('click', cancelOffboard);
+  $('offboard-confirm').addEventListener('click', submitOffboard);
+  refresh.addEventListener('click', () => read());
+  $('copy-url').addEventListener('click', async () => {
+    const field = $('chat-url'), address = field.value;
+    if (!address) return;
+    try {
+      await navigator.clipboard.writeText(address);
+      if (field.value === address) text('copy-message', '已复制。请粘贴到浏览器地址栏后打开。');
+    } catch {
+      if (field.value !== address) return;
+      field.focus();
+      field.select();
+      text('copy-message', '请手动复制已选中的地址，再粘贴到浏览器地址栏打开。');
+    }
+  });
+  window.addEventListener('pageshow', event => { if (event.persisted) read(); });
+  read();
+})();
+</script>
+</body>
+</html>

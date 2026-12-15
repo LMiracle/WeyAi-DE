@@ -1,0 +1,17 @@
+"""Review retained receipts only; never replay a migration, launch, or authority change."""
+from collections import Counter
+from hashlib import file_digest
+from pathlib import Path
+import json
+here=Path(__file__).resolve().parent;root=here.parents[2];load=lambda p:json.loads(p.read_bytes());ix=load(here/'index.json')
+def H(p):
+    with p.open('rb') as f:return file_digest(f,'sha256').hexdigest()
+def gate(folder,expect):
+    p=root/folder;s=load(p/'start.json');r=load(p/'result.json');assert r['status']==expect and r['fingerprint']==s['fingerprint']==p.name and r['id']==s['id']==p.parent.name and H(p/'start.json')==r['start_sha256'];
+    if expect=='PASS':
+        assert r['exit_code']==0 and all(i['status']=='PASS' for i in r['items']) and Counter(i['case'].split('.')[-1] for i in r['items'])==Counter(s['identity']['gate']['cases']);assert s['identity']['gate']==load(root/'qa/verification/gates.json')[r['id']] and all(H(root/f)==d for f,d in s['identity']['inputs'].items())
+    return len(r['items'])
+assert gate(ix['red'],'FAIL')==6 and 'FAILED (errors=11)' in (here/'red-output.txt').read_text() and 'Ran 7 tests' in (here/'red-output.txt').read_text();units=gate(ix['unit'],'PASS');native=gate(ix['isolated'],'PASS');reuse=sum(gate(x,'PASS') for x in ix['reuse']);m=load(root/ix['isolated']/'scene.json');v=load(root/m['path']);assert H(root/m['path'])==m['sha256'] and m['exit_code']==v['scope_exit']==0 and m['cleanup'] and v['cleanup_verified'] and v['sources_unchanged'] and m['error'] is None and v['phases'][-1]=='private_state_removed';assert all(H(root/x)==h for x,h in v['source_sha256'].items());o=v['observations'];assert o['raw']==dict(semantic=[0,dict(status='matched',matched=3)],renamed=[2,dict(status='old_column_unavailable',matched=0)]);a=o['guard_v1'];assert a[0]==0 and (a[1]['before_matched'],a[1]['current_matched'],a[1]['before_absent'])==(1,2,1) and a[1]['compatible'] and not a[1]['restore_allowed'] and not a[1]['activation_allowed'];denied=dict(format='de-migration-readback/1',status='not_admitted',error='DATA_SCHEMA',compatible=False,restore_allowed=False,activation_allowed=False);assert o['guard_renamed']==o['guard_semantic']==[2,denied];facts=o['start'];assert o['end']==facts and facts['authority']==[[1,1]] and facts['seat']==[[1,1,1]] and o['refusal']=='REVOKED';ids=facts['ids'];assert len(set(ids['semantic']))==3 and ids['renamed']==ids['semantic'] and ids['source']==ids['v1']==ids['semantic'][:2] and ids['history']==ids['v1'][:1];assert facts['versions']==dict(source=0,history=0,v1=0,semantic=2,renamed=2);img=facts['images'];assert img['source']==img['v1']==a[1]['current_sha256'] and img['history']==a[1]['before_sha256'] and len({img[k] for k in ('source','history','semantic','renamed')})==4;assert a[1]['reader_sha256']==o['reader_sha256']==H(root/'de-client/group/followup-work.mjs');assert v['result']==dict(status='PASS',restores=0,employee_reactivations=0,DSH_starts=0,external_model_calls=0,formal_release=False)
+for p in ix['prior']:
+    previous=load(root/p);assert previous['exit_code']==0 and H(root/previous['scene'])==previous['sha256']
+print(json.dumps(dict(mode='offline_no_replay',contracts=units,isolated_cases=native,reused_contracts=reuse,raw_future_matches=3,raw_renamed='old_column_unavailable',incompatible_pairs_refused=2,source_rows=2,each_migrated_copy_rows=3,policy='REVOKED',cleanup=True,DSH_starts=0,restores=0,formal_A08=False,scene=m['path'],sha256=m['sha256'])))

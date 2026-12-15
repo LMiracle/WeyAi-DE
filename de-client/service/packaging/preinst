@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+# Never adopt an unrelated account/group on a first install. On reinstalls postinst rechecks the actual account.
+if [ "$1" = install ] && [ -z "${2:-}" ]; then
+    for entry in 'passwd weyai-de-worker' 'group weyai-de-worker' 'group weyai-de-observe'; do
+        if getent $entry >/dev/null; then printf '%s\n' 'DE_HOST_ACCOUNT_CONFLICT' >&2; exit 1; fi
+    done
+fi

@@ -1,0 +1,23 @@
+@echo off
+setlocal
+cd /d "%~dp0" || exit /b 1
+set "launcher=%SystemRoot%\py.exe"
+if not exist "%launcher%" set "launcher=py.exe"
+"%launcher%" -3 -IB -X utf8 verify.py @MANIFEST@
+if errorlevel 1 goto fail
+if not "%~2"=="" exit /b 2
+if "%~1"=="--smoke" goto solo
+if "%~1"=="--team-smoke" goto team
+if not "%~1"=="" exit /b 2
+"%launcher%" -3 -IB -X utf8 menu.py
+if errorlevel 1 goto fail
+exit /b 0
+:solo
+"%launcher%" -3 -IB -X utf8 menu.py --smoke
+exit /b %errorlevel%
+:team
+"%launcher%" -3 -IB -X utf8 menu.py --team-smoke
+exit /b %errorlevel%
+:fail
+if "%~1"=="" pause
+exit /b 2

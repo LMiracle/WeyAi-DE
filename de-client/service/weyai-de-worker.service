@@ -1,0 +1,36 @@
+[Unit]
+Description=WeyAi-DE single employee (isolated Linux pilot)
+After=network.target
+AssertPathExists=/etc/weyai-de/employee.boot.jsonl
+AssertPathExists=/var/lib/weyai-de-host/current/release.json
+AssertPathExists=/run/netns/weyai-de
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=exec
+User=weyai-de-worker
+Group=weyai-de-observe
+ExecStart=/usr/bin/python3 -I -B /opt/weyai-de/service/resident.py
+StandardInput=file:/etc/weyai-de/employee.boot.jsonl
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=8s
+KillMode=control-group
+RuntimeDirectory=weyai-de
+RuntimeDirectoryMode=0750
+StateDirectory=weyai-de-worker
+StateDirectoryMode=0700
+UMask=0077
+NetworkNamespacePath=/run/netns/weyai-de
+NoNewPrivileges=yes
+ProtectSystem=strict
+BindReadOnlyPaths=/var/lib/weyai-de-host/current:/opt/weyai-de/running
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+CapabilityBoundingSet=
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

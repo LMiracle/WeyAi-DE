@@ -1,0 +1,20 @@
+{
+  "basis": "refund_at_in_window",
+  "total": {
+    "sales": 230,
+    "refunds": 30,
+    "net": 200
+  },
+  "byRegion": {
+    "华东": {
+      "sales": 150,
+      "refunds": 20,
+      "net": 130
+    },
+    "华南": {
+      "sales": 80,
+      "refunds": 10,
+      "net": 70
+    }
+  }
+}

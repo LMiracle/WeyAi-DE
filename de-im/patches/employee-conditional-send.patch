@@ -1,0 +1,63 @@
+diff --git a/server/src/agents/cli.ts b/server/src/agents/cli.ts
+--- a/server/src/agents/cli.ts
++++ b/server/src/agents/cli.ts
+@@ -732,6 +732,7 @@
+     id: string; author_id: string; kind: string; body: string; sequence: number;
+     created_at: string; attachment: StoredAttachment | null; attachments: StoredAttachment[] | null;
+     poll: InboxPollPayload | null;
++    de_cursor?: string | null;
+     quoted_message_id: string | null;
+     quoted: { id: string; authorId: string; authorName: string; body: string } | null;
+   }>(
+@@ -752,6 +753,7 @@
+           )
+      )
+      SELECT
++        ${parsed.flags['de-snapshot'] === true ? '(SELECT revision::text FROM de_group_clock WHERE company_id=$3 AND conversation_id=$1) AS de_cursor,' : ''}
+         m.id, m.author_id, m.kind, m.body, m.sequence, m.created_at,
+         COALESCE(m.attachments, CASE WHEN m.attachment IS NULL THEN '[]'::jsonb
+                                      ELSE jsonb_build_array(m.attachment) END) AS attachments,
+@@ -785,6 +787,12 @@
+   // very tail it just fetched. Redis-only, fail-open, monotonic.
+   if (inOrder.length > 0) {
+     await recordSeen(me, id, inOrder[inOrder.length - 1].sequence)
++  }
++  if (parsed.flags['de-snapshot'] === true) {
++    const cursor = inOrder[0]?.de_cursor
++    if (!cursor) return err('DE_GROUP_SNAPSHOT_UNAVAILABLE', 2)
++    const messages = inOrder.map(({ de_cursor: _revision, ...message }) => message)
++    return ok(JSON.stringify({ cursor, messages }), undefined, attachmentReads)
+   }
+   if (parsed.flags.json) return ok(JSON.stringify(inOrder, null, 2), undefined, attachmentReads)
+   if (inOrder.length === 0) {
+@@ -1894,6 +1902,11 @@
+   )
+   if (!cv[0]) return err(`conversation ${convoId} not found or no longer authorized`)
+   const companyId = cv[0].company_id
++  const deGuarded = cv[0].actor_is_agent && cv[0].kind === 'group'
++  const deCursor = parsed.flags['de-cursor']
++  if (deGuarded && (typeof deCursor !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(deCursor))) {
++    return err('DE_GROUP_BASELINE_REQUIRED', 2)
++  }
+ 
+   // ─── Anti-monologue gate ──────────────────────────────────────────
+   // In multi-party conversations (3+ members), an agent can't post a
+@@ -2416,5 +2429,8 @@
+         }
+       }
++    }
++    if (deGuarded) {
++      await txClient.query("SELECT set_config('weyde.group_draft', $1, true)", [JSON.stringify([companyId, convoId, me, deCursor])])
+     }
+     await txClient.query(
+       `INSERT INTO messages (id, conversation_id, author_id, kind, body, sequence, attachment, attachments, quoted_message_id, company_id)
+@@ -2460,6 +2476,9 @@
+     nudgeRealtimeOutbox()
+   } catch (e) {
+     await txClient.query('ROLLBACK').catch(() => { /* already failed */ })
++    const deError = (e as { code?: string })?.code
++    if (deError === 'PDE01') return err('DE_GROUP_BASELINE_REQUIRED', 2)
++    if (deError === 'PDE02') return err('DE_GROUP_CHANGED', 2)
+     throw e
+   } finally {
+     txClient.release()

@@ -1,0 +1,20 @@
+{
+  "state": "built_unit_passed",
+  "adapter_sha256": "cc51e4cc2c53fdaab63f507d1b74ef6b41098ae0aab41379d101bbefdf4693f8",
+  "archive_bytes": 51804160,
+  "archive_sha256": "5d4c5994c0d481f48b76cde208767523ec5d7ee38051c3d9ec6afb5bdf25c221",
+  "helper_sha256": "91cea07dd14f20e94f06c9ca34a62cf7292561a0d8e19eb0f29ef4ee06012b82",
+  "image_id": "sha256:8c2be60e690437beaed1279ee94fff5c5ab9478612944bc69f5e3b7680026858",
+  "rootfs_layers": [
+    "sha256:5d4c5994c0d481f48b76cde208767523ec5d7ee38051c3d9ec6afb5bdf25c221"
+  ],
+  "runtime_sha256": "a88c04a0001d9b3be8ce9be0f207a4a8765907a62be02ac3eb9c46fbcf8fa472",
+  "tag": "weyai-de-docker-im-departure:isolated-0dde99725a784b60",
+  "platform": "linux/amd64",
+  "version": "docker-im-departure-inspect-v2",
+  "allowed_qa_scope": "read-only signed inspect-native only; no native deletion approval",
+  "unit_result": "qa/validation/docker-departure-inspect-image/runs/4377e08c49ab0ef48d2f83423ec728ae66b8c8b68f712b4fa7561f128a8a1198/result.json",
+  "build_result": "qa/validation/docker-departure-inspect-image/runs/5f386f99049bb16c879832924629dc39d0f77ae3317c432b0bbb780739680e02/result.json",
+  "readback": "qa/validation/docker-departure-inspect-image/runs/a52f1e3f4e312fa82a5dc8c6e2a3671e63f489c3b46b5a8b5e249a798917d685/result.json",
+  "previous_candidate": "sha256:c9e54ff087f1fb387bcf9ee2016a4c739258993b4a3b825ccb4640bfb25d73f8"
+}

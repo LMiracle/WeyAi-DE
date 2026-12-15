@@ -1,0 +1,65 @@
+diff --git a/server/src/agents/cli.ts b/server/src/agents/cli.ts
+--- a/server/src/agents/cli.ts
++++ b/server/src/agents/cli.ts
+@@ -1846,13 +1846,13 @@
+   }])
+ }
+ 
+-export async function submitDeGroup(c:{sub:string;companyId:string|null;computerId:string|null;assignmentId:string},b:{room:string;root:string;sequence:number;text:string;messageVersion:string;memberVersion:string}): Promise<CliResult> {
++export async function submitDeGroup(c:{sub:string;companyId:string|null;computerId:string|null;assignmentId:string},b:{room:string;root:string;sequence:number;text:string;messageVersion:string;memberVersion:string;delivery?:string}): Promise<CliResult> {
+   if (!c.computerId || !c.companyId) return err('DE_GROUP_BASELINE_REQUIRED',2)
+   return cmdReply({positional:[b.room,b.text],literalFrom:1,flags:{as:c.sub,quote:b.root,'de-cursor':b.messageVersion}},
+-    {company:c.companyId,computer:c.computerId,assignment:c.assignmentId,roster:b.memberVersion,sequence:b.sequence})
+-}
+-
+-async function cmdReply(parsed: ParsedArgs, de?:{company:string;computer:string;assignment:string;roster:string;sequence:number}): Promise<CliResult> {
++    {company:c.companyId,computer:c.computerId,assignment:c.assignmentId,roster:b.memberVersion,sequence:b.sequence,delivery:b.delivery})
++}
++
++async function cmdReply(parsed: ParsedArgs, de?:{company:string;computer:string;assignment:string;roster:string;sequence:number;delivery?:string}): Promise<CliResult> {
+   const me = resolveAs(parsed)
+   const convoId = parsed.positional[0]
+   // Strip any hallucinated <tool_call> XML on the way in too — defense in depth.
+@@ -2492,6 +2492,10 @@
+           : undefined,
+       },
+     })
++    if (de?.delivery) {
++      await txClient.query(`INSERT INTO de_group_delivery_receipt(delivery,company_id,employee_id,conversation_id,root_id,reply_id,reply_sequence,text_sha256)
++        VALUES ($1,$2,$3,$4,$5,$6,$7,encode(sha256(convert_to($8::text,'UTF8')),'hex'))`,[de.delivery,companyId,me,convoId,resolvedQuotedId,messageId,sequence,finalBody])
++    }
+     await txClient.query('COMMIT')
+     nudgeRealtimeOutbox()
+   } catch (e) {
+diff --git a/server/src/agents/runtime/server.ts b/server/src/agents/runtime/server.ts
+--- a/server/src/agents/runtime/server.ts
++++ b/server/src/agents/runtime/server.ts
+@@ -275,11 +275,27 @@
+ // impersonate another agent.
+ // Text-only, explicit frozen-basis submission. Runtime identity comes exclusively from verified claims.
+ // No tenant, author, credential, CLI flags, attachment or arbitrary operation is accepted in the body.
++// Exact delivery receipt; the current authenticated seat must still be a member of the same room.
++runtimeRouter.get('/de-result-receipt/:room/:delivery',withAgent(async(c,req,res)=>{
++  res.setHeader('Cache-Control','private, no-store'); const {room,delivery}=req.params
++  if(typeof room!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(room)||typeof delivery!=='string'||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(delivery)||Object.keys(req.query).length){res.status(400).json({error:'invalid receipt'});return}
++  const r=await pool.query(`SELECT rc.delivery::text AS delivery,rc.company_id AS workspace,rc.employee_id AS employee,rc.conversation_id AS "group",rc.root_id AS root,rc.reply_sequence AS sequence,rc.text_sha256 AS "textSha256",rc.reply_id AS id
++    FROM de_group_delivery_receipt rc JOIN messages m ON m.id=rc.reply_id AND m.company_id=rc.company_id AND m.conversation_id=rc.conversation_id
++    JOIN conversations g ON g.id=m.conversation_id AND g.company_id=m.company_id AND g.kind='group'
++    JOIN conversation_members cm ON cm.company_id=g.company_id AND cm.conversation_id=g.id AND cm.participant_id=$3
++    JOIN participants p ON p.company_id=cm.company_id AND p.id=cm.participant_id AND p.kind='agent' AND p.departed_at IS NULL
++    JOIN computers d ON d.company_id=p.company_id AND d.id=p.computer_id AND d.revoked_at IS NULL
++    WHERE rc.company_id=$1 AND rc.conversation_id=$2 AND rc.employee_id=$3 AND p.computer_id=$4 AND p.runtime_assignment_id=$5 AND rc.delivery=$6
++    AND m.sequence=rc.reply_sequence AND m.author_id=rc.employee_id AND m.quoted_message_id=rc.root_id AND m.kind='text' AND m.delivery_recipient_id IS NULL
++    AND m.attachment IS NULL AND COALESCE(m.attachments,'[]'::jsonb)='[]'::jsonb AND m.tool IS NULL AND m.poll IS NULL AND rc.text_sha256=encode(sha256(convert_to(m.body,'UTF8')),'hex')`,[c.companyId,room,c.sub,c.computerId,c.assignmentId,delivery]);
++  if(r.rowCount!==1){res.status(404).json({error:'receipt unavailable'});return}res.json(r.rows[0])
++}))
++
+ runtimeRouter.post('/de-group-reply', withAgent(async (c, req, res) => {
+   const b=req.body, id=(v:unknown)=>typeof v==='string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(v),
+     version=(v:unknown)=>typeof v==='string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v)
+   res.setHeader('Cache-Control','no-store')
+-  if (!c.computerId || !b || Object.keys(b).sort().join(',')!=='memberVersion,messageVersion,room,root,sequence,text' ||
++  if (!c.computerId || !b || !(Object.keys(b).sort().join(',')==='memberVersion,messageVersion,room,root,sequence,text'||(Object.keys(b).sort().join(',')==='delivery,memberVersion,messageVersion,room,root,sequence,text'&&version(b.delivery))) ||
+       !id(b.room)||!id(b.root)||!version(b.messageVersion)||!version(b.memberVersion)||!Number.isInteger(b.sequence)||b.sequence<1||b.sequence>=2147483647||
+       typeof b.text!=='string'||!b.text.length||Buffer.byteLength(b.text)>4096||b.text!==b.text.trim()||b.text.startsWith('-')||/[\u0000-\u001f\u007f\uFEFF\\]|<\/?(?:tool_call|function_call)>/iu.test(b.text)) {
+     res.status(400).json({error:'invalid explicit reply'}); return

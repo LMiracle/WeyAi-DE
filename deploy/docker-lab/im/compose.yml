@@ -1,0 +1,33 @@
+name: weyai-de-lab-r1
+services:
+  im:
+    image: weyai-de-lab-r1-im:local
+    platform: linux/amd64
+    pull_policy: never
+    entrypoint: ["/bin/bash", "/lab/run.sh"]
+    network_mode: none
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, FOWNER, DAC_OVERRIDE, SETUID, SETGID, KILL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /run:mode=0755,noexec,nosuid,nodev
+      - /tmp:mode=1777,noexec,nosuid,nodev
+    volumes:
+      - imwire:/imwire
+      - imstate:/state
+    healthcheck:
+      test: [CMD, /lab/im-client, health]
+      interval: 3s
+      timeout: 4s
+      retries: 8
+      start_period: 30s
+    stop_grace_period: 25s
+    restart: unless-stopped
+volumes:
+  imwire:
+    external: true
+    name: weyai-de-lab-r1-imwire
+  imstate:
+    name: weyai-de-lab-r1-imstate

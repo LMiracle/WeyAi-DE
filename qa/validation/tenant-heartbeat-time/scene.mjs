@@ -1,0 +1,12 @@
+try{
+ const t=await c('Target.createTarget',{url:'about:blank'});session=(await c('Target.attachToTarget',{targetId:t.targetId,flatten:true})).sessionId;
+ for(const n of ['Page','Runtime','Fetch'])await c(n+'.enable',n==='Fetch'?{patterns:[{urlPattern:'*'}]}:{});await c('Page.navigate',{url:f.origin+'/#'+f.grant});delete f.grant;
+ const select=async()=>{await wait(`${el(ro)}?.textContent.includes('emp')`);await click(ro);await wait(`${el('#checkIM')} && !${el('#checkIM')}.disabled`)};await select();const time='#healthTime',chat='#imChat';
+ stage='no_history';await wait(`${el('#healthHistory')}?.textContent.includes('本版尚无已核实的心跳记录')`);assert(await js(`${el(chat)}.hidden`));
+ stage='live_probe';await click('#checkIM');await wait(`${el(time)}?.dateTime && !${el(chat)}.hidden`);const stamp=await js(`${el(time)}.dateTime`);assert(Number.isFinite(Date.parse(stamp)));const display=await js(`${el(time)}.textContent`);assert(display.includes(stamp.slice(0,10)));
+ stage='lost_pulse';await click('#checkIM');await wait(`${el('#imStatus')}.textContent.includes('当前未核实在线')`);assert.equal(await js(`${el(time)}.dateTime`),stamp);assert(await js(`${el(chat)}.hidden && !${el(chat)}.getAttribute('href')`));
+ stage='reopen';await c('Page.reload',{ignoreCache:true});await select();await wait(`${el(time)}?.dateTime===${JSON.stringify(stamp)}`);assert(await js(`${el(chat)}.hidden && !${el(chat)}.getAttribute('href')`));
+ stage='switch_tenant';await pick('#org','beta');await wait(`${el('#scope')}.textContent.includes('other-workspace')`);assert(!await js(`document.body.innerText.includes(${JSON.stringify(display)})`));await click(ro);await wait(`${el('#heading')}.textContent.includes('旁席')`);assert(!await js(`${el(time)}?.dateTime`));assert(await js(`${el(chat)}.hidden`));assert.deepEqual(posts,['/api/session']);assert.equal(denied.length,0);
+ result={status:'PASS',stamp,initial_empty:true,live_chat_link:true,lost_pulse_removed_link:true,reload_kept_stamp:true,tenant_switch_cleared:true,posts,nonlocal_requests:denied.length};
+}catch(e){result={status:'FAIL',stage,code:e.code==='ERR_ASSERTION'?'ASSERT':String(e.message).slice(0,60)};process.exitCode=2}
+finally{try{await c('Browser.close',{},null)}catch{};await Promise.race([exit,sleep(2500)]);if(browser.exitCode===null&&browser.signalCode===null){browser.kill();await exit}await fs.rm(home,{recursive:true,force:true,maxRetries:5,retryDelay:150});console.log(JSON.stringify(result))}

@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {currentAuthority} from '../../../de-client/conversation/current-authority.mjs';
+const cfg={orgId:'A',employeeId:'A-sales',ownerId:'A-manager'};
+const members=[{id:'A-manager',kind:'human'},{id:'A-sales',kind:'agent'}];
+const people=[...members,{id:'A-backup',kind:'human',name:'同名'}];
+const assigned=[{id:'A-sales'}];
+const authority=(binding,active)=>currentAuthority({binding,orgId:'A',employeeId:'A-sales',members,activePeople:active,assigned});
+test('a historical direct-chat member is not proof of active authority',()=>{assert.equal(authority(cfg,people).ownerIsMember,true);assert.equal(authority(cfg,people.slice(1)).ownerIsMember,false)});
+test('owner ID, company, assignment and exact DM membership are required',()=>{assert.equal(authority({...cfg,ownerId:'A-backup'},people).ownerIsMember,false);assert.equal(authority({...cfg,orgId:'B'},people).employeeActive,false);assert.equal(currentAuthority({binding:cfg,orgId:'A',employeeId:'A-sales',members,activePeople:people,assigned:[]}).employeeActive,false)});
