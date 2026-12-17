@@ -1,0 +1,16 @@
+diff --git a/server/src/agents/runtime/server.ts b/server/src/agents/runtime/server.ts
+--- a/server/src/agents/runtime/server.ts
++++ b/server/src/agents/runtime/server.ts
+@@ -194,9 +194,12 @@
+      ) SELECT CASE WHEN $6::int IS NULL THEN
+          (SELECT COALESCE(MAX(sequence),0) FROM messages WHERE company_id=s.company_id AND conversation_id=s.id)
+          ELSE COALESCE(m.sequence,$6) END AS next,
+        ${versioned ? `json_build_object('clock',(SELECT revision FROM de_group_clock WHERE company_id=s.company_id AND conversation_id=s.id),
+             'roster',(SELECT revision FROM de_group_roster_clock WHERE company_id=s.company_id AND conversation_id=s.id),
++            'siblings',de_sibling_chain(s.company_id,s.id,m.id,m.sequence::integer,$2,
++              (SELECT revision::text FROM de_group_clock WHERE company_id=s.company_id AND conversation_id=s.id),
++              (SELECT revision::text FROM de_group_roster_clock WHERE company_id=s.company_id AND conversation_id=s.id),(SELECT revision::text FROM de_group_clock WHERE company_id=s.company_id AND conversation_id=s.id)),
+             'tail',(SELECT COALESCE(MAX(sequence),0) FROM messages WHERE company_id=s.company_id AND conversation_id=s.id)) AS basis,` : ''}
+        m.id,m.sequence,m.author_id,
+        CASE WHEN m.kind='text' AND m.tool IS NULL AND m.poll IS NULL AND m.attachment IS NULL
+               AND (m.attachments IS NULL OR m.attachments='[]'::jsonb) AND m.quoted_message_id IS NULL

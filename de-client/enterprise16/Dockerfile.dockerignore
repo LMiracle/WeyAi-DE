@@ -1,0 +1,10 @@
+**
+!de-client/enterprise16/worker16.py
+!de-client/enterprise16/sheet16.py
+!de-client/enterprise16/lineplan16.py
+!dist/enterprise16-deps/**
+!de-client/resident/*.py
+!de-client/group/addressing.mjs
+!de-client/group/resident-route.mjs
+!de-client/group/frozen-routing.mjs
+!qa/validation/v16/test_worker16.py

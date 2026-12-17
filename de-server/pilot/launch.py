@@ -52,7 +52,7 @@ class Trial(BaseTrial):
             nxt={'upgrade':'1.0.1','rollback':'1.0.0'}.get(action,cur['version'])
             ticket=dict(format='de-pilot-maintain/1',target=target,revision=revision,digest=digest,computer=computer,room=room,
                         request_id=secrets.token_hex(16),expires=int(time.time())+75,action=action,version=cur['version'],
-                        next=nxt,worker=payload.PINS[nxt]['worker'],**body)
+                        next=nxt,worker=(payload.ONLINE_PIN if isinstance(self,OnlineTrial) else payload.PINS[nxt])['worker'],**body)
             sig=self.d._sign(org,'sign',canon(ticket).encode())
             reg=db.execute('SELECT public FROM profile_targets WHERE org=? AND employee=?',(org,emp)).fetchone()
             need(reg and reg[0]==sig['public'],409,'SIGNER_CHANGED')

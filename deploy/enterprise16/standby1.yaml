@@ -1,0 +1,8 @@
+services:
+  worker1:
+    environment:
+      DE_MODEL_STANDBY_FILE: /run/secrets/standby1
+    secrets: [standby1]
+secrets:
+  standby1:
+    file: ${DE_STANDBY_SECRET_PATH:?required}

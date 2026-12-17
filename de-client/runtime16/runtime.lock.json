@@ -1,0 +1,11 @@
+{
+  "engine": "0.3.0-rc.2",
+  "source": "3155b59f83076b11779282b3193cb41cae49b81a",
+  "product": "3.0.0",
+  "platform": "linux-x64",
+  "base": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
+  "node": "26.14.0",
+  "entry": "apps/cli/lib/bin.js",
+  "profile": "sdk-preset",
+  "sha256": "f4e8358ea3abf71367af6d1ac3ab7375480db5029713f88e5cefcc0b821a27c7"
+}

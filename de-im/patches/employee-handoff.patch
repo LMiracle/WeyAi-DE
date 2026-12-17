@@ -1,0 +1,46 @@
+diff --git a/server/src/agents/runtime/server.ts b/server/src/agents/runtime/server.ts
+--- a/server/src/agents/runtime/server.ts
++++ b/server/src/agents/runtime/server.ts
+@@ -1,1 +1,20 @@
+        m.id,m.sequence,m.author_id,
++       ${versioned ? `(
++         SELECT json_build_object('id',h.id,'sequence',h.sequence,'author',h.author_id,'body',h.body,'result',m.body,'file',m.attachment)
++         FROM de_group_chain c JOIN messages h ON h.company_id=c.company_id AND h.conversation_id=c.conversation_id AND h.id=c.root
++         JOIN conversation_members cm ON cm.company_id=h.company_id AND cm.conversation_id=h.conversation_id AND cm.participant_id=h.author_id
++         JOIN participants p ON p.company_id=cm.company_id AND p.id=cm.participant_id AND p.kind='human' AND p.departed_at IS NULL
++         WHERE c.company_id=s.company_id AND c.conversation_id=s.id AND c.reply=m.id AND c.author=m.author_id
++           AND c.author<>$2 AND h.sequence+1=m.sequence AND m.quoted_message_id=h.id
++           AND h.body ~ '^((文件)?接力|自主协作)[：:]' AND octet_length(h.body) BETWEEN 1 AND 4000 AND octet_length(m.body) BETWEEN 1 AND 4096
++           AND c.after_message=(SELECT revision FROM de_group_clock WHERE company_id=s.company_id AND conversation_id=s.id)
++           AND c.roster=(SELECT revision FROM de_group_roster_clock WHERE company_id=s.company_id AND conversation_id=s.id)
++       ) AS handoff,` : ''}
+@@ -2,1 +2,6 @@
+   const key={id:row.id,sequence:row.sequence}
++  if(versioned && row.handoff && row.agents.includes(row.author_id)) {
++    const f=row.handoff.file
++    if (/^文件接力[：:]/.test(row.handoff.body)) {
++      if(!f || f.name!=='handoff.txt'||f.mime!=='text/plain'||!/^attachments\/[a-f0-9]{32}\.txt$/.test(f.key)||
++         f.url!=='/uploads/'+f.key||!Number.isInteger(f.size)||f.size<1||f.size>4096){res.json({...base,message:{...key,skip:true}});return}
++      const bytes=await (await import('node:fs/promises')).readFile('/state/app/uploads/'+f.key)
++      if(bytes.length!==f.size || !Buffer.from(bytes.toString('utf8')).equals(bytes)){res.status(409).end();return}
++      row.handoff.result=bytes.toString('utf8')
++    }
++    res.json({...base,message:{...key,author:row.handoff.author,body:row.handoff.body,agents:row.agents,
++      handoff:{root:row.handoff.id,sequence:row.handoff.sequence,author:row.author_id,file:f?.name,result:row.handoff.result}}})
++    return
++  }
+--- a/server/src/agents/cli.ts
++++ b/server/src/agents/cli.ts
+@@ -2342,1 +2342,1 @@
+-  const finalBody = consumedAsTextContent ? '' : body
++  let finalBody = consumedAsTextContent ? '' : body
+@@ -2449,1 +2449,1 @@
+-      const root=await txClient.query(`SELECT m.id FROM messages m JOIN participants p ON p.company_id=m.company_id AND p.id=m.author_id
++      const root=await txClient.query(`SELECT m.id,m.body FROM messages m JOIN participants p ON p.company_id=m.company_id AND p.id=m.author_id
+@@ -2458,1 +2458,6 @@
+       if (!compatible) { await txClient.query('ROLLBACK'); return err('DE_GROUP_CHANGED',2) }
++      if(sequence===de.sequence+1 && /^文件接力[：:]/.test(root.rows[0].body) && !finalBody.startsWith('本次处理未完成：')) {
++        attachment=await saveTextAttachment('handoff.txt',finalBody,companyId)
++        await txClient.query("SELECT set_config('weyde.handoff_key',$1,true)",[attachment.key])
++        finalBody='已提交 handoff.txt'
++      }

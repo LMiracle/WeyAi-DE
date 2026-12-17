@@ -1,0 +1,8 @@
+services:
+  server: &signed_skills
+    secrets: [skill_issuer.pem]
+  worker1: *signed_skills
+  worker2: *signed_skills
+secrets:
+  skill_issuer.pem:
+    file: ${DE_SKILL_PUBLIC_KEY:?trusted Ed25519 public PEM required}

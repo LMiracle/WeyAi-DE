@@ -1,0 +1,16 @@
+services:
+  server:
+    environment:
+      DE_MODEL_REMOTE_NAME_2: ${DE_MODEL_REMOTE_NAME_2:?required}
+      DE_MODEL_REMOTE_TENANT_2: ${DE_MODEL_REMOTE_TENANT_2:?required}
+  worker2:
+    environment:
+      DE_MODEL_REMOTE_NAME: ${DE_MODEL_REMOTE_NAME_2:?required}
+      DE_MODEL_REMOTE_TENANT: ${DE_MODEL_REMOTE_TENANT_2:?required}
+      DE_MODEL_REMOTE_KEY_FILE: /run/secrets/remote_key_2
+      DE_MODEL_REMOTE_URL: ${DE_MODEL_REMOTE_URL_2:?required}
+      DE_ALLOW_EXTERNAL_MODEL: ${DE_ALLOW_EXTERNAL_MODEL_2:?required}
+    secrets: [remote_key_2]
+secrets:
+  remote_key_2:
+    file: ${DE_REMOTE_SECRET_PATH_2:?required}

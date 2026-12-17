@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+import {seal,open} from '../../../de-server/tenant/grant16.mjs';
+const key=randomBytes(32), secret=randomBytes(32).toString('hex'), scope=['t','e','openai/a','https://model.test/v1'];
+const packet=seal(key,scope,secret);
+assert.equal(open(key,scope,packet),secret);
+assert(!JSON.stringify(packet).includes(secret));
+for(let i=0;i<scope.length;i++)assert.throws(()=>open(key,scope.with(i,'other'),packet));
+assert.throws(()=>open(randomBytes(32),scope,packet));
+assert.throws(()=>open(key,scope,{...packet,tag:randomBytes(16).toString('base64')}));
+console.log('PASS sealed grant, tenant/employee/model/endpoint, wrong slot and tamper');

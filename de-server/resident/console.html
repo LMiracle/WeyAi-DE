@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>数字员工 · WeyAi DE 本机管理台</title>
+<style>
+  :root{--ink:#18262c;--muted:#53656a;--paper:#fff;--surface:#f4f7f6;--line:#d8e3df;--brand:#14604e;--brand-hover:#0c4b3b;--tint:#e7f5ed;--danger:#a02921;--danger-bg:#fff1ee;--warn:#8b4816;--warn-bg:#fff2e0;--radius:16px;--mono:ui-monospace,Consolas,monospace;--shadow:0 3px 12px #132f2710}
+  *,*::before,*::after{box-sizing:border-box}
+  [hidden]{display:none!important}
+  body{margin:0;background:var(--surface);color:var(--ink);font:16px/1.6 system-ui,"Microsoft YaHei","PingFang SC",sans-serif}
+  p,h1,h2,h3,dl,dd{margin:0}
+  svg{width:20px;height:20px;flex:none;vertical-align:middle}
+  .wrap{width:min(100% - 32px,1184px);margin-inline:auto}
+  .shell{background:var(--paper);border-bottom:1px solid var(--line)}
+  .topbar{min-height:68px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-block:8px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:750;letter-spacing:.02em}
+  .mark{display:grid;place-items:center;width:36px;height:36px;color:white;background:var(--brand);border-radius:11px}
+  .mark svg{width:22px;height:22px}
+  .edition{color:var(--muted);font:700 .76rem var(--mono);border:1px solid var(--line);border-radius:7px;padding:4px 7px}
+  .skip{position:absolute;top:6px;left:8px;z-index:2;padding:10px;background:var(--paper);transform:translateY(-160%)}
+  .skip:focus{transform:none}
+  main{padding-block:24px 40px}
+  .hero{position:relative;overflow:hidden;padding:clamp(18px,3vw,28px);border-radius:var(--radius);background:#123d34;color:#fff;display:flex;justify-content:space-between;align-items:flex-end;gap:18px;flex-wrap:wrap;isolation:isolate}
+  .hero::after{content:"";position:absolute;inset:0 0 0 50%;z-index:-1;pointer-events:none;background:repeating-linear-gradient(120deg,transparent 0 25px,#d6ffec0e 26px 27px);mask-image:linear-gradient(90deg,transparent,#000)}
+  .eyebrow{font-size:.79rem;font-weight:700;letter-spacing:.1em;color:#bdeada}
+  h1{font-size:clamp(1.75rem,4.6vw,2.65rem);line-height:1.25;margin-block:6px 9px;letter-spacing:.015em}
+  .hero p:not(.eyebrow){color:#d6eee5}
+  .badge{display:inline-flex;align-items:center;gap:8px;padding:4px 12px;border:1px solid #c5d6d1;border-radius:999px;color:#32474c;background:#f0f5f3;font-weight:750;font-size:.9rem}
+  .badge::before{content:"";inline-size:8px;block-size:8px;border-radius:50%;background:currentColor;flex:none}
+  .badge[data-status="running"]{color:#07573c;background:#ddf7e6;border-color:#a9d9bd}
+  .badge[data-status="paused"],.badge[data-status="unknown"]{color:#87430c;background:#fff0da;border-color:#eed3a9}
+  .badge[data-status="retired"]{color:#8d2c27;background:#fdece9;border-color:#f3c8c2}
+  .messages{margin-block:12px;display:grid;gap:6px}
+  .note,.notice{padding:10px 13px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);overflow-wrap:anywhere}
+  .notice.error,.inline-error{color:var(--danger);background:var(--danger-bg);border-color:#eebeb7}
+  .notice.success{color:var(--brand);background:var(--tint)}
+  .layout,.stack{display:grid;gap:16px;align-items:start;min-width:0}
+  .card{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:clamp(15px,2.5vw,24px);box-shadow:var(--shadow);min-width:0}
+  .section-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+  .section-head > div{min-width:0}
+  .section-kicker{color:var(--brand);font-size:.79rem;font-weight:750;letter-spacing:.08em;display:block;margin-bottom:4px}
+  h2{font-size:1.25rem;line-height:1.35;margin-bottom:4px}
+  h3{font-size:1.03rem;margin-bottom:4px}
+  .muted,.hint{color:var(--muted);font-size:.87rem;overflow-wrap:anywhere}
+  .stats,.facts,.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .stat{background:var(--surface);border:1px solid var(--line);border-radius:11px;padding:12px;min-width:0}
+  .facts{margin-top:16px;gap:0 12px}
+  .facts > div{padding-block:8px;border-top:1px solid var(--line);min-width:0}
+  dt{color:var(--muted);font-size:.83rem}
+  dd{font-weight:650;overflow-wrap:anywhere}
+  .stat dd{font-size:1rem}
+  .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .actions.secondary{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+  .draft-nav{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+  .btn{display:inline-flex;justify-content:center;align-items:center;gap:6px;min-height:44px;padding:7px 12px;border:1px solid #b8cdc5;border-radius:9px;background:var(--paper);color:var(--ink);font:inherit;font-weight:650;line-height:1.35;text-align:center;text-decoration:none;cursor:pointer;transition:background-color .15s,border-color .15s;touch-action:manipulation}
+  .btn:hover:not(:disabled){background:var(--surface);border-color:var(--brand)}
+  .btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+  .btn.primary:hover:not(:disabled){background:var(--brand-hover)}
+  .btn.danger{color:var(--danger);border-color:#e2aaa4}
+  .btn.danger:hover:not(:disabled){background:var(--danger-bg);border-color:var(--danger)}
+  .btn:disabled{cursor:not-allowed;background:#edf2ef;color:#5f6e6a;border-color:var(--line)}
+  :focus-visible{outline:3px solid #216db9;outline-offset:3px}
+  .hero :focus-visible{outline-color:#b4e4ff}
+  fieldset{padding:0;margin:0;border:0;min-inline-size:0}
+  label,.label{display:block;font-size:.91rem;font-weight:700;margin-bottom:4px}
+  input,select,textarea{display:block;width:100%;min-width:0;min-height:44px;border:1px solid #b8cdc5;border-radius:8px;background:var(--paper);color:var(--ink);padding:7px 9px;font:inherit}
+  input:disabled,select:disabled,textarea:disabled{opacity:1;color:#41545a;background:var(--surface)}
+  textarea{min-height:84px;resize:vertical;line-height:1.55}
+  .span{grid-column:1/-1}
+  .divider{margin-block:20px 14px;border:0;border-top:1px solid var(--line)}
+  .file-panel{display:grid;gap:8px;margin-top:12px}
+  input[type="file"]{padding:6px 7px;min-height:48px;font-size:.92rem}
+  input[type="file"]::file-selector-button{font:inherit;font-weight:650;padding:6px 8px;margin-right:8px;border-radius:6px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
+  input[type="file"]:disabled::file-selector-button{cursor:not-allowed}
+  .inline-error{border-radius:8px;padding:7px 10px;font-size:.9rem}
+  .footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;padding-top:16px;color:var(--muted);font-size:.81rem}
+  dialog{border:1px solid var(--line);border-radius:var(--radius);width:min(100% - 32px,480px);padding:22px;color:var(--ink);box-shadow:0 12px 40px #1027203d}
+  dialog::backdrop{background:#081c18a3}
+  dialog .actions{justify-content:flex-end;margin-top:18px}
+  dialog dl{margin-block:12px;overflow-wrap:anywhere}
+  @media(min-width:860px){.layout{grid-template-columns:minmax(285px,4fr) minmax(0,7fr);gap:20px}.stack{gap:20px}}
+  @media(max-width:480px){.fields{grid-template-columns:minmax(0,1fr)}.section-head{margin-bottom:10px}.hero{align-items:flex-start}}
+  @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">跳至管理内容</a>
+<header class="shell">
+  <div class="wrap topbar">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="12" rx="4"/><path d="M12 7V4m-3 8h.01M15 12h.01m-6 3.5h6M2 12v2m20-2v2"/></svg></span>
+      <span>WeyAi DE · 本机管理台</span><span class="edition">v1.2.1</span>
+    </div>
+    <button class="btn" id="refresh" type="button" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5m4.6-1a8 8 0 1 0-.6 5"/></svg>刷新状态</button>
+  </div>
+</header>
+<main class="wrap" id="main" tabindex="-1">
+  <section class="hero" aria-labelledby="page-title">
+<div><p class="eyebrow">常驻试点 / 单员工</p><h1 id="page-title">数字员工</h1><p>配置岗位、人格和模型，管理员工生命周期。</p></div>
+    <span class="badge" id="status" data-testid="employee-status" data-status="unknown">待连接</span>
+  </section>
+  <div class="messages">
+    <p class="notice error" id="error" role="alert" hidden></p>
+    <p class="notice" id="feedback" role="status">正在连接本机管理服务…</p>
+  </div>
+  <div class="layout">
+    <div class="stack">
+      <section class="card" aria-labelledby="runtime-title">
+        <div class="section-head"><div><span class="section-kicker">运行概览</span><h2 id="runtime-title">当前席位</h2><p class="muted" id="observation">等待服务返回状态。</p></div></div>
+        <dl class="stats">
+          <div class="stat"><dt>模型模式</dt><dd id="current-model">—</dd></div>
+          <div class="stat"><dt>模型用量 / 上限</dt><dd class="mono" id="usage" data-testid="usage">—</dd></div>
+        </dl>
+        <dl class="facts">
+          <div class="span"><dt>当前员工</dt><dd id="current-employee">—</dd></div>
+          <div><dt>目标主机</dt><dd id="host">—</dd></div><div><dt>设备</dt><dd id="device">—</dd></div>
+          <div><dt>消息数（已进入推理）</dt><dd id="messages">0</dd></div>
+          <div><dt>最近工具执行 · 刷新查看</dt><dd id="tools" style="white-space:pre-line">—</dd></div>
+          <div><dt>版本</dt><dd id="version">—</dd></div><div><dt>最近心跳</dt><dd id="heartbeat">—</dd></div>
+          <div class="span"><dt>工作区</dt><dd id="workspace">—</dd></div>
+        </dl>
+      </section>
+      <section class="card" aria-labelledby="operations-title">
+        <div class="section-head"><div><span class="section-kicker">生命周期</span><h2 id="operations-title">入职与维护</h2><p class="muted" id="action-hint">读取状态后可查看可用操作。</p></div></div>
+        <div class="actions">
+          <button class="btn primary" id="onboard" type="button" disabled>办理入职</button>
+          <button class="btn primary" id="chat" type="button" disabled>打开负责人对话</button>
+          <a class="btn primary" id="chat-link" target="_blank" rel="noopener noreferrer" hidden>在新标签页打开对话</a>
+          <button class="btn" id="pause" type="button" disabled>暂停</button>
+          <button class="btn" id="resume" type="button" disabled>恢复运行</button>
+          <button class="btn" id="restart" type="button" disabled>重启</button>
+        </div>
+        <div class="actions secondary"><button class="btn danger" id="retire" type="button" disabled>办理离职</button></div>
+      </section>
+    </div>
+    <section class="card" aria-labelledby="profile-title">
+      <div class="section-head"><div><span class="section-kicker">员工配置</span><h2 id="profile-title">员工档案与模型</h2><p class="muted" id="edit-hint">只能在草稿状态编辑；入职后档案只读。</p></div><button class="btn primary" id="save" form="profile" type="submit" disabled>保存草稿</button></div>
+<p class="muted" id="dirty" aria-live="polite"></p>
+      <form id="profile" autocomplete="off">
+        <fieldset id="fields" disabled>
+          <div class="fields">
+            <div><label for="name">员工名称</label><input id="name" name="name" type="text" placeholder="例如：销售助理"></div>
+            <div><label for="role">岗位</label><input id="role" name="role" type="text" placeholder="例如：区域销售"></div>
+            <div><label for="owner">负责人</label><input id="owner" name="owner" type="text" value="A-backup" readonly></div>
+            <div><label for="model">模型模式</label><select id="model" name="model"><option value="local">Ollama · qwen2.5:1.5b</option><option value="online">api.weytoken.com · gpt-6.2-sol</option></select></div>
+          </div>
+          <hr class="divider">
+          <div class="fields">
+            <div><label for="agent">工作说明（AGENT）</label><textarea id="agent" name="agent" placeholder="员工负责什么工作"></textarea></div>
+            <div><label for="soul">行事风格（SOUL）</label><textarea id="soul" name="soul" placeholder="如何表达与沟通"></textarea></div>
+            <div><label for="memory">记忆约定（MEMORY）</label><textarea id="memory" name="memory" placeholder="例如：我的直属上司是 MJB"></textarea></div>
+            <div><label for="rules">行为规则（RULES）</label><textarea id="rules" name="rules" placeholder="必须遵循的边界"></textarea></div>
+          </div>
+          <hr class="divider">
+          <div class="fields">
+            <div><label for="limit">调用上限</label><input id="limit" name="limit" type="number" inputmode="numeric" min="1" max="100" step="1" required aria-describedby="limit-hint"><p id="limit-hint" class="hint">允许 1–100 次。</p></div>
+<p class="note span" id="model-note"></p>
+          </div>
+        </fieldset>
+        <div class="actions secondary" id="save-end-row"><button class="btn" id="save-end" type="submit" disabled>保存本页更改</button></div>
+      </form>
+    </section>
+  </div>
+  <footer class="footer"><span>WeyAi DE / 本机常驻员工试点</span><span>请勿分享管理授权链接。</span></footer>
+</main>
+<dialog id="retire-dialog" aria-labelledby="retire-title" aria-describedby="retire-note">
+  <h2 id="retire-title">确认办理离职</h2>
+  <p id="retire-note">离职后本席位不能再运行或处理新消息；有权成员仍可在 IM 中查看历史。请核对对象。</p>
+  <dl><dt>员工</dt><dd id="retire-name"></dd><dt>设备</dt><dd id="retire-device"></dd><dt>工作区</dt><dd id="retire-workspace"></dd></dl>
+  <div class="actions"><button class="btn" id="retire-cancel" type="button" autofocus>取消</button><button class="btn danger" id="retire-confirm" type="button">确认离职</button></div>
+</dialog>
+<script>
+(() => {
+  'use strict';
+
+  const $ = id => document.getElementById(id);
+  const labels = {draft:'草稿', running:'运行中', paused:'已暂停', retired:'已离职', unknown:'状态未知'};
+  const actions = {
+    onboard:{states:['draft'], target:'running', pending:'正在办理入职…', done:'入职请求已完成。'},
+    pause:{states:['running'], target:'paused', pending:'正在暂停…', done:'暂停请求已完成。'},
+    resume:{states:['paused'], target:'running', pending:'正在恢复…', done:'恢复请求已完成。'},
+    restart:{states:['running'], target:'running', pending:'正在重启…', done:'重启请求已完成。'},
+    retire:{states:['running','paused'], target:'retired', pending:'正在办理离职…', done:'离职请求已完成。'},
+    chat:{states:['running','paused','retired'], pending:'正在获取负责人对话入口…'}
+  };
+  const textKeys = ['name','role','agent','soul','memory','rules'];
+  const profileKeys = [...textKeys,'owner','model','limit'];
+  const facts = ['host','device','version','heartbeat','workspace'];
+  const codes = {
+    STALE_REVISION:'服务上的档案版本已更新。', INVALID_TRANSITION:'当前状态不允许此操作。',
+    PROFILE_TEXT:'请检查员工名称、岗位和员工说明中的文字。',
+    PROFILE_LIMIT:'调用上限超出当前模式允许的范围。',
+    TARGET_DRIFT:'运行设备与管理记录不一致。', CONFIG_DRIFT:'保存的配置与管理记录不一致。',
+    RUNTIME_INSTALL:'工作机环境部署失败，请检查 WSL、磁盘和运行包校验。', RUNTIME_SELFTEST:'Python、Bash 或 Node 自检未通过。', RUNTIME_FAILED:'工作机运行环境不可用，请检查隔离环境。',
+    PROFILE_CONSENT:'请先确认在线档案授权。', PROFILE_TOO_LARGE:'员工档案太长，请精简后重新保存。', OPERATION_UNKNOWN:'服务未能确认操作结果。', CONTROL_UNKNOWN:'本机管理服务未能确认操作结果。',
+    CONTROL_UNAVAILABLE:'暂时无法联系本机管理服务。', OPERATION_PENDING:'原操作尚未确认。'
+  };
+  const syncCodes = ['STALE_REVISION','INVALID_TRANSITION','TARGET_DRIFT','CONFIG_DRIFT'];
+  const uncertainCodes = ['OPERATION_UNKNOWN','CONTROL_UNKNOWN','CONTROL_UNAVAILABLE','OPERATION_PENDING'];
+  let grant = '';
+  if (location.hash) {
+    const fragment = location.hash.slice(1);
+    // Scrub before making any request; keep the grant only in this document's memory.
+    history.replaceState(null, '', location.pathname + location.search);
+    try {
+      const token = decodeURIComponent(fragment.startsWith('grant=') ? fragment.slice(6) : fragment);
+      if (/^[A-Za-z0-9._~+\/=-]+$/.test(token)) grant = token;
+    } catch { /* Malformed fragment is not a grant. */ }
+  }
+
+  let state = null;
+  let busy = false;
+  let needsReadback = false;
+  let chatLink = null;
+
+  function show(id, text, kind) {
+    const node = $(id);
+    node.textContent = text;
+    node.hidden = !text;
+    if (kind !== undefined) node.className = kind ? `notice ${kind}` : 'notice';
+  }
+
+  function redact(text) {
+    return grant ? text.split(grant).join('[授权已隐藏]') : text;
+  }
+
+  function draft() {
+    return Object.fromEntries(profileKeys.map(key => [key, key === 'owner' ? 'A-backup' : draftValue(key)]));
+  }
+
+  function dirty() {
+    return state?.status === 'draft' && (
+      profileKeys.some(key => draftValue(key) !== state.profile[key]));
+  }
+
+  function draftValue(key) {
+    return key === 'limit' ? $(key).valueAsNumber : $(key).value;
+  }
+
+
+  function allowed(op) {
+    return !!grant && !busy && !needsReadback && !!state && actions[op].states.includes(state.status) &&
+      (op !== 'onboard' || !dirty());
+  }
+
+  function render() {
+    const observed = state?.status;
+    const status = needsReadback ? 'unknown' : observed;
+    $('status').dataset.status = status || 'unknown';
+    $('status').textContent = observed === 'unknown' ? labels.unknown : needsReadback ? '待核对' : observed ? labels[observed] : busy ? '正在连接' : '未连接';
+    $('observation').textContent = observed === 'unknown' ? '无法确认员工运行情况，暂不可操作。' :
+      needsReadback && observed ? `上次返回：${labels[observed]}。请刷新状态核对。` : observed ?
+      `修订 ${state.revision} · 以服务返回为准` : '当前没有可确认的席位状态。';
+
+    $('messages').textContent = state?.activity?.messages ?? 0;
+    $('tools').textContent = (state?.activity?.tools || []).map(e=>new Date(e.stamp*1000).toLocaleTimeString()+' · '+e.tool+' · '+({ok:'成功',failed:'失败',started:'已发起'}[e.status]||'未知')).join('\n') || '—';
+    $('current-model').textContent = state ? (state.profile.model === 'online' ? 'api.weytoken.com · gpt-6.2-sol' : 'Ollama · qwen2.5:1.5b') : '—';
+    $('current-employee').textContent = state?.profile.name || '—';
+    $('usage').textContent = state && status !== 'unknown' ? `${state.used} / ${state.profile.limit}` : '—';
+    for (const key of facts) $(key).textContent = state?.[key] == null || state[key] === '' ? (state ? '未报告' : '—') : String(state[key]);
+    $('refresh').disabled = !grant || busy;
+    Object.keys(actions).forEach(key => { $(key).disabled = !allowed(key); });
+    $('chat').textContent = observed === 'paused' || observed === 'retired' ? '查看对话历史' : '打开负责人对话';
+    const guidance = {
+      draft:dirty() ? '保存草稿后即可办理入职。' :
+        '办理入职将部署并启用此员工。',
+      running:'员工已启用。可在新标签页打开负责人对话，或进行运行维护。',
+      paused:'暂停期间不处理新消息。可查看对话历史、恢复运行或办理离职。',
+      retired:'此席位已离职，不再接受运行操作。对话历史以 IM 中的权限为准。',
+      unknown:'当前只能刷新状态。若仍无法确认，请检查本机启动窗口。'
+    };
+    $('action-hint').textContent = status ? guidance[status] : '连接管理服务后可查看可用操作。';
+    const link = $('chat-link');
+    if (chatLink && allowed('chat')) {
+      link.href = chatLink;
+      link.hidden = false;
+    } else {
+      link.removeAttribute('href');
+      link.hidden = true;
+    }
+
+    const edit = !!grant && observed === 'draft' && !busy && !needsReadback;
+    const online = $('model').value === 'online';
+    $('fields').disabled = !edit;
+    $('edit-hint').textContent = observed === 'draft' ? '编辑草稿并保存；入职后配置将变为只读。' : '只能在草稿状态编辑；入职后档案只读。';
+    $('limit').max = '100';
+    $('limit-hint').textContent = online ? '在线模式允许 1–100 次，在线推理可能产生费用。' : '本地模式允许 1–100 次。';
+    $('model-note').textContent = online ? '在线推理可能计费；会向 api.weytoken.com 发送姓名、岗位、SOUL、AGENT、MEMORY、RULES、当前问题和公开网页摘要，不自动上传工作区文件。请勿填写密钥或未经授权的资料。' : '本机推理。搜索会将公开检索词发送给 Bing。';
+    $('save').disabled = !edit;
+    $('save-end').disabled = $('save').disabled;
+    $('save-end-row').hidden = observed !== 'draft';
+    $('dirty').textContent = dirty() ? '有未保存的更改' : observed === 'draft' ? '当前显示已保存的草稿' : '';
+  }
+
+
+  function stateFrom(data) {
+    const p = data?.profile;
+    if (!Number.isSafeInteger(data?.revision) || data.revision < 0 || !Object.hasOwn(labels, data.status) ||
+        !p || textKeys.some(key => typeof p[key] !== 'string') || p.owner !== 'A-backup' ||
+        !['local','online'].includes(p.model) ||
+        !Number.isInteger(p.limit) || p.limit < 1 || p.limit > 100 ||
+        !Number.isSafeInteger(data.used) || data.used < 0) {
+      throw new ApiError('服务返回的席位状态不完整或格式有误。', 'RESPONSE');
+    }
+    return data;
+  }
+
+  function apply(data) {
+    state = stateFrom(data);
+    needsReadback = !!state.error;
+    chatLink = null;
+    for (const key of profileKeys) $(key).value = state.profile[key];
+    for (const key of ['name','role']) $(key).setCustomValidity('');
+  }
+
+  class ApiError extends Error {
+    constructor(message, code, status = 0) {
+      super(message);
+      this.code = code;
+      this.status = status;
+    }
+  }
+
+  async function request(path, body) {
+    const headers = {Accept:'application/json', Authorization:`Bearer ${grant}`};
+    const options = {headers, cache:'no-store', credentials:'omit', redirect:'error', referrerPolicy:'no-referrer',
+      signal:AbortSignal.timeout(path === 'state' || path === 'chat' ? 15000 : 90000)};
+    if (body !== undefined) {
+      options.method = 'POST';
+      headers['Content-Type'] = 'application/json';
+      options.body = JSON.stringify(body);
+    }
+    let response;
+    try { response = await fetch('/' + path, options); }
+    catch (error) {
+      const message = error.name === 'TimeoutError' ? '服务响应超时。' : '无法连接本机管理服务。';
+      throw new ApiError(message, 'NETWORK');
+    }
+    let data;
+    try { data = await response.json(); } catch { /* Handle non-JSON error pages below. */ }
+    const code = typeof data?.error === 'string' ? data.error : '';
+    if (response.status === 401 || (response.status === 403 && code !== 'ORIGIN')) {
+      throw new ApiError('授权无效或已过期。请从本机启动器重新打开管理台。', 'AUTH', response.status);
+    }
+    // A state snapshot can be valid and still report an operational error.
+    if (path === 'state' && data?.profile && (response.ok || response.status === 409)) return data;
+    if (!response.ok || code) {
+      const detail = code ? describe(code) : `请求失败（HTTP ${response.status}）。`;
+      throw new ApiError(detail, code, response.status);
+    }
+    if (!data || typeof data !== 'object') throw new ApiError('无法解析服务响应。', 'RESPONSE', response.status);
+    return data;
+  }
+
+  function describe(code) {
+    if (Object.hasOwn(codes, code)) return codes[code];
+    if (code === 'ORIGIN') return '本机服务拒绝了该访问地址，请从启动器重新打开管理台。';
+    return redact(code).slice(0, 360);
+  }
+
+  function handleError(error, op) {
+    let text = error.message;
+    if (error.code === 'AUTH') {
+      state = null;
+      needsReadback = false;
+      chatLink = null;
+      for (const key of profileKeys) if (key !== 'owner') $(key).value = '';
+      grant = '';
+    } else if (op !== 'state' && (syncCodes.includes(error.code) || error.status === 409 && /版本|修订|revision/i.test(text))) {
+      needsReadback = true;
+      text += ' 请刷新状态后再操作。';
+    } else if (op !== 'state' && op !== 'chat' &&
+        (error.code === 'NETWORK' || error.code === 'RESPONSE' || error.status >= 500 || uncertainCodes.includes(error.code))) {
+      needsReadback = true;
+      text = `结果待核实：${text} 请刷新状态，不要重复提交。`;
+    } else if (op === 'state') {
+      needsReadback = !!state;
+      text += ' 可使用「刷新状态」重试。';
+    }
+    show('feedback', '');
+    show('error', text);
+  }
+
+  async function operate(op, body, popup = null) {
+    busy = true;
+    chatLink = null;
+    show('error', '');
+    show('feedback', op === 'state' ? '正在读取席位状态…' : op === 'save' ? '正在保存草稿…' : actions[op].pending, '');
+    render();
+    try {
+      const result = await request(op, body);
+      if (op === 'chat') {
+        const target = chatTarget(result.imUrl);
+        if (popup && !popup.closed) {
+          // Use a no-referrer link from the initially blank tab, not a navigation carrying credentials.
+          const link = popup.document.createElement('a');
+          link.href = target;
+          link.rel = 'noreferrer';
+          popup.document.body.append(link);
+          link.click();
+          show('feedback', '已打开负责人对话标签页。', 'success');
+        } else {
+          chatLink = target;
+          show('feedback', '浏览器未自动打开新标签页，请点击下方的对话链接。', '');
+        }
+      } else {
+        if (op !== 'state' && result.status !== 'unknown' &&
+            (result.status !== (op === 'save' ? 'draft' : actions[op].target) || result.revision <= body.revision)) {
+          throw new ApiError('服务返回的修订或状态与请求不符。', 'RESPONSE');
+        }
+        apply(result);
+        if (state.status === 'unknown' || state.error) {
+          const detail = typeof state.error === 'string' && state.error ? describe(state.error) : '';
+          show('error', [detail || '服务暂未确认员工状态。', '请刷新状态核对，不要重复提交。'].join(' '));
+          show('feedback', '');
+        } else {
+          show('feedback', op === 'state' ? '已读取席位状态。' : op === 'save' ? '草稿已保存。' : actions[op].done, 'success');
+        }
+      }
+    } catch (error) {
+      if (popup && !popup.closed) popup.close();
+      handleError(error, op);
+    } finally {
+      busy = false;
+      render();
+    }
+  }
+
+  function chatTarget(raw) {
+    try {
+      if (typeof raw !== 'string' || !raw.trim()) throw new Error();
+      const target = new URL(raw, location.origin);
+      if (!['http:','https:'].includes(target.protocol) || target.username || target.password ||
+          decodeURIComponent(target.href).includes(grant)) throw new Error();
+      return target.href;
+    } catch { throw new ApiError('聊天链接无效，未打开标签页。', 'CHAT_LINK'); }
+  }
+
+  $('profile').addEventListener('submit', event => {
+    event.preventDefault();
+    if ($('save').disabled) return;
+    for (const key of ['name','role']) {
+      if (!$(key).value.trim()) {
+        $(key).setCustomValidity(key === 'name' ? '请输入员工名称。' : '请输入岗位。');
+        $(key).reportValidity();
+        return;
+      }
+    }
+    const profile = draft();
+    if (!Number.isInteger(profile.limit) || profile.limit < 1 || profile.limit > 100) return;
+    operate('save', {revision:state.revision, profile});
+  });
+
+  $('fields').addEventListener('input', event => {
+    const key = event.target.id;
+    if (key === 'name' || key === 'role') $(key).setCustomValidity('');
+    render();
+  });
+
+
+  $('refresh').addEventListener('click', () => {
+    if (busy || !grant) return;
+    if (dirty() && !window.confirm('刷新将用服务上的草稿替换未保存的更改。要继续吗？')) return;
+    operate('state');
+  });
+  for (const op of ['onboard','pause','resume','restart']) {
+    $(op).addEventListener('click', () => {
+      if (!allowed(op)) return;
+      const body={revision:state.revision};
+      if (op==='onboard' && state.profile.model==='online') {
+        if (!window.confirm($('model-note').textContent+'\n确认授权本次员工部署使用上述档案？')) return;
+        body.shareProfile=true;
+      }
+      operate(op,body);
+    });
+  }
+  $('retire').addEventListener('click', () => {
+    if (!allowed('retire')) return;
+    $('retire-name').textContent = state.profile.name;
+    $('retire-device').textContent = state.device || '未报告';
+    $('retire-workspace').textContent = state.workspace || '未报告';
+    $('retire-dialog').showModal();
+  });
+  $('retire-cancel').addEventListener('click', () => $('retire-dialog').close());
+  $('retire-confirm').addEventListener('click', () => {
+    $('retire-dialog').close();
+    if (allowed('retire')) operate('retire', {revision:state.revision});
+  });
+  $('chat').addEventListener('click', () => {
+    if (!allowed('chat')) return;
+    // Reserve the tab during the click so the async API call doesn't lose user activation.
+    const popup = window.open('about:blank', '_blank');
+    if (popup) {
+      popup.opener = null;
+      popup.document.title = '正在打开负责人对话';
+      popup.document.body.textContent = '正在获取负责人对话入口…';
+    }
+    operate('chat', {revision:state.revision}, popup);
+  });
+  $('chat-link').addEventListener('click', () => {
+    // Do not rewind the one-time link before its default click navigation.
+    setTimeout(() => { chatLink = null; render(); }, 0);
+  });
+
+  if (grant) operate('state');
+  else {
+    show('feedback', '');
+    show('error', '缺少访问授权。请从本机启动器重新打开管理台，不要分享授权链接。');
+    render();
+  }
+})();
+</script>
+</body>
+</html>

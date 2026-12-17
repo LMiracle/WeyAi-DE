@@ -1,0 +1,12 @@
+services:
+  member:
+    image: weyai-de16-server:dsh
+  server:
+    image: weyai-de16-server:dsh
+    environment:
+      DE_DSH16: "1"
+  worker1: &dsh
+    init: true
+    image: weyai-de16-worker:dsh
+    tmpfs: !override ["/tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777"]
+  worker2: *dsh

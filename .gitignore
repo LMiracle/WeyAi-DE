@@ -41,3 +41,4 @@ dist/
 /qa/**/*.md
 /qa/spikes/weekly-dm/engine/offline_receipt.json
 /deploy/docker-lab/im/evidence-im-smoke.json
+/.de16/

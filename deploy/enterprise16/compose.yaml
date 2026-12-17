@@ -1,0 +1,55 @@
+services:
+  im:
+    image: weyai-de16-im:dev
+    pull_policy: never
+    environment:
+      DE_INTERNAL_TOKEN: ${DE_INTERNAL_TOKEN:?required}
+    volumes: ["im:/state"]
+    stop_grace_period: 30s
+  member:
+    image: weyai-de16-server:dev
+    entrypoint: ["python3", "-B", "/enterprise/member16.py"]
+    pull_policy: never
+    ports: ["127.0.0.1:${DE_MEMBER_PORT:-18662}:8080"]
+    networks: [default, web]
+    depends_on:
+      im: {condition: service_healthy}
+  server:
+    ports: ["127.0.0.1:${DE_SERVER_PORT:-18661}:8080"]
+    networks: [default, web]
+    image: weyai-de16-server:dev
+    pull_policy: never
+    environment:
+      DE_INTERNAL_TOKEN: ${DE_INTERNAL_TOKEN:?required}
+      DE_BOOTSTRAP_TOKEN: ${DE_BOOTSTRAP_TOKEN:?required}
+      DE_IM_URL: http://im:8080
+      DE_LOCAL_MODELS: ${DE_LOCAL_MODELS:-qwen2.5:1.5b}
+      DE_SLOTS: http://worker1:8080,http://worker2:8080
+    volumes: ["server:/data"]
+    depends_on:
+      im: {condition: service_healthy}
+  worker1: &worker
+    image: weyai-de16-worker:dev
+    pull_policy: never
+    environment:
+      DE_INTERNAL_TOKEN: ${DE_INTERNAL_TOKEN:?required}
+      DE_IM_URL: http://im:8080
+      DE_LOCAL_MODELS: ${DE_LOCAL_MODELS:-qwen2.5:1.5b}
+      DE_MODEL_URL: ${DE_MODEL_URL:-http://host.docker.internal:11434}
+    networks: [default, inference]
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777"]
+    volumes: ["worker1:/data"]
+    depends_on:
+      im: {condition: service_healthy}
+  worker2:
+    <<: *worker
+    volumes: ["worker2:/data"]
+networks:
+  web: {}
+  inference: {}
+  default: {internal: true}
+volumes:
+  server: {}
+  worker1: {}
+  worker2: {}
+  im: {}

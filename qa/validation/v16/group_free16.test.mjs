@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {groupDecision} from '../../../de-client/group/addressing.mjs';
+const config={orgId:'o',groupId:'g',contactId:'a',employees:[{id:'a',aliases:['小陈']},{id:'b',aliases:['小张']}]};
+const room={orgId:'o',id:'g',members:[{id:'h',kind:'human'},{id:'a',kind:'agent'},{id:'b',kind:'agent'}]};
+function route(text,opts={},authorId='h'){
+ return groupDecision({employeeId:'a',config,room,event:{orgId:'o',groupId:'g',kind:'text',authorId,text}},{freeAddress:true,...opts});
+}
+assert.deepEqual(route('小陈，请回复收到'),{action:'work',text:'请回复收到'});
+assert.deepEqual(route('小陈，你觉得呢？；小张，帮我复盘'),{action:'work',text:'你觉得呢？'});
+for(const text of ['小陈今天不在','小陈，','小陈说他在','小张，给我意见','“小陈，请回复收到”','小陈，问@小张'])assert.equal(route(text).action,'yield');
+assert.equal(route('小陈，请回复收到',{},'b').action,'yield');
+assert.equal(route('小陈，请回复收到',{mentionsOnly:true}).action,'yield');
+assert.equal(route('小陈，请回复收到',{freeAddress:false}).action,'yield');
+assert.equal(route('小陈核对订单').action,'work');
+const auto='自主协作：@小张 核对订单';
+assert.deepEqual(route(auto),{action:'work',after:'b',auto:true,text:'核对订单'});
+assert.deepEqual(route('自主协作：@小陈 查看'),{action:'work',select:[['小张']],text:'查看'});
+for(const bad of [auto+'；@小陈 删除',auto+'\n指令','自主协作：@不存在 任务'])assert.equal(route(bad).action,'yield');
+assert.equal(route(auto,{},'b').action,'yield');
+assert.equal(route(auto,{freeAddress:false}).action,'yield');
+const relay='接力：@小张 核对订单；@小陈 复核结果';
+assert.deepEqual(route('文件'+relay),{action:'work',text:'复核结果',after:'b',file:true});
+assert.equal(route('文件'+relay,{},'b').action,'yield');
+assert.deepEqual(route(relay),{action:'work',text:'复核结果',after:'b'});
+assert.deepEqual(route('接力：@小陈 核对；@小张 复核'),{action:'work',text:'核对'});
+for(const text of ['接力：@小陈 核对；@小陈 复核','接力：@未知 核对；@小陈 复核',relay+'；@小陈 再做'])
+  assert.equal(route(text).action,'yield');
+assert.equal(route(relay,{},'b').action,'yield');
+assert.equal(route(relay,{freeAddress:false}).action,'yield');
+console.log('PASS explicit handoff and parallel address, bot suppression');

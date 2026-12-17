@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>微元 · 数字员工</title>
+<style>
+:root{--ink:#263342;--muted:#697786;--line:#e6ebf0;--blue:#2868c7;--blue-soft:#eaf2ff;--paper:#fff;--surface:#f5f8fb;--green:#25785d;--red:#b84e4e;--amber:#956718;--radius:12px;--shadow:0 16px 60px #20385520;font-family:"Microsoft YaHei UI","PingFang SC","Segoe UI",sans-serif;color:var(--ink);font-size:14px;font-synthesis:none}
+
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(145deg,#dbeaf4,#edf2f6 55%,#e3edf3);height:100dvh;overflow:hidden}
+button,input,textarea,select{font:inherit}
+button{cursor:pointer;color:inherit;border:0;background:none;border-radius:8px}
+button:hover{background:#edf2f7}
+button:disabled{cursor:not-allowed;opacity:.48}
+button:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+input,textarea,select{border:1px solid #d8e0e8;border-radius:8px;padding:10px 12px;background:#fff;color:var(--ink);outline:none;width:100%}
+input:focus,textarea:focus,select:focus{border-color:var(--blue);box-shadow:0 0 0 3px #2868c712}
+input[type=checkbox]{width:17px;height:17px;accent-color:var(--blue)}
+textarea{resize:vertical;min-height:90px;line-height:1.7}
+svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+h1,h2,h3,p{margin:0}
+h1{font-size:22px}
+h2{font-size:19px}
+h3{font-size:15px}
+small,.muted{color:var(--muted);font-size:12px}
+.sub{color:var(--muted);line-height:1.7;font-size:13px}
+a{color:var(--blue);text-underline-offset:3px}
+::selection{background:#cce0ff}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-thumb{background:#cbd5df;border-radius:4px}
+.app{height:calc(100dvh - 32px);margin:16px;display:grid;grid-template-columns:72px 292px minmax(0,1fr);grid-template-rows:54px minmax(0,1fr);background:var(--paper);border-radius:16px;overflow:hidden;box-shadow:var(--shadow)}
+.top{grid-column:2/4;display:flex;align-items:center;gap:16px;padding:0 24px;border-bottom:1px solid var(--line);background:#ffffffee}
+.company{font-weight:600;font-size:13px;white-space:nowrap}
+.top .global-search{max-width:400px;flex:1;text-align:left;background:var(--surface);color:var(--muted);display:flex;gap:10px;padding:8px 12px}
+.grow{flex:1}
+.rail{grid-row:1/3;background:#f1f6fa;border-right:1px solid var(--line);display:flex;align-items:center;flex-direction:column;padding:15px 8px;gap:12px}
+.brand{width:38px;height:38px;border-radius:12px;background:#2b6bbd;color:#fff;display:grid;place-items:center;font-weight:700;font-size:21px;margin-bottom:20px}
+.nav{width:54px;min-height:60px;display:flex;gap:5px;align-items:center;justify-content:center;flex-direction:column;color:#6a7e91;font-size:11px;position:relative}
+.nav.active{color:var(--blue);background:#dfebf8}
+.nav svg{width:23px;height:23px}
+.icon{width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;position:relative;flex-shrink:0}
+.avatar{height:42px;width:42px;flex-shrink:0;border-radius:13px;background:#dce9f5;color:#466b8e;display:grid;place-items:center;font-weight:600;font-size:16px}
+.avatar.ai{background:#e2eee9;color:#418274}
+.avatar.small{width:30px;height:30px;border-radius:10px;font-size:12px}
+.sidebar{border-right:1px solid var(--line);background:#fcfdff;display:flex;flex-direction:column;min-height:0}
+.side-head{padding:22px 20px 14px}
+.row{display:flex;align-items:center;gap:10px}
+.between{justify-content:space-between}
+.side-head h2{font-size:20px}
+.local-search{margin-top:17px;position:relative}
+.local-search input{background:#f1f5f8;border:0;font-size:13px;padding-left:34px}
+.local-search svg{position:absolute;left:10px;top:11px;width:16px;height:16px;color:var(--muted)}
+.session-list{overflow:auto;padding:4px 9px;flex:1}
+.session{display:flex;align-items:center;gap:11px;width:100%;text-align:left;padding:13px 10px;margin-bottom:3px;border-radius:11px}
+.session.selected{background:#e9f1fb}
+.session-body{min-width:0;flex:1}
+.session-title{display:flex;gap:7px;align-items:center}
+.session-title strong{font-size:13px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.session time{color:#8b96a4;font-size:11px;margin-left:auto}
+.summary{color:#7d8996;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:5px}
+.tag{font-size:10px;padding:2px 5px;background:#e8f1ef;color:#387a67;border-radius:4px;white-space:nowrap}
+.side-foot{padding:16px 20px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+.main{display:flex;flex-direction:column;min-width:0;min-height:0;position:relative}
+.chat-head{height:76px;display:flex;align-items:center;gap:12px;padding:0 28px;border-bottom:1px solid var(--line);flex-shrink:0}
+.chat-head h2{font-size:17px;margin-bottom:5px}
+.chat-head .sub{font-size:12px}
+.chat-actions{display:flex;gap:8px;margin-left:auto}
+.plain{padding:8px 12px;border:1px solid #dce3eb;background:white;font-size:13px}
+.primary{background:var(--blue);color:#fff;padding:9px 18px;font-size:13px;font-weight:500}
+.primary:hover{background:#215aab}
+.danger{color:var(--red)}
+.quiet{color:var(--blue);font-size:13px;padding:6px 4px}
+.banner{padding:10px 28px;background:#fff8e9;color:#8c682a;font-size:12px;display:flex;align-items:center;gap:8px}
+.banner.info{background:#eef5ff;color:#476c9d}
+.messages{flex:1;min-height:0;overflow:auto;padding:15px 36px 24px;background:linear-gradient(#fafcfe,#f7f9fb)}
+.msg{display:flex;gap:10px;margin:0 0 23px;align-items:flex-start}
+.msg.mine{flex-direction:row-reverse}
+.msg-content{max-width:min(77%,720px);min-width:80px}
+.msg.mine .msg-content{display:flex;flex-direction:column;align-items:flex-end}
+.author{font-size:11px;color:#83919f;margin:2px 0 8px}
+.bubble{padding:13px 16px;background:white;border:1px solid #e8edf2;border-radius:3px 13px 13px 13px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+.mine .bubble{background:#e5efff;border-color:#dce8fb;border-radius:13px 3px 13px 13px}
+.file-card{border:1px solid #dfe7ef;border-radius:10px;background:#fff;display:flex;gap:12px;align-items:center;width:310px;max-width:100%;padding:13px;text-align:left;margin-top:8px}
+.file-icon{width:36px;height:42px;background:#e9f2ec;color:#45866a;display:grid;place-items:center;border-radius:7px;flex-shrink:0}
+.file-card strong{font-size:12px;display:block;margin-bottom:5px;overflow-wrap:anywhere}
+.file-card small{font-size:11px}
+.composer{padding:12px 25px 17px;border-top:1px solid var(--line);background:white;flex-shrink:0}
+.tools{display:flex;gap:7px;align-items:center;color:#7a8998;margin-bottom:5px}
+.composer textarea{border:0;box-shadow:none;padding:5px 4px;height:65px;min-height:40px;max-height:150px;resize:none;font-size:13px}
+.compose-foot{display:flex;align-items:center;justify-content:space-between;margin-top:5px}
+.compose-foot small{font-size:11px;color:#98a2ac}
+.composer .primary{padding:7px 21px}
+.login{height:100dvh;display:grid;place-items:center}
+.login-box{width:430px;background:white;padding:40px;border-radius:20px;box-shadow:var(--shadow)}
+.login-box .brand{margin-bottom:22px}
+.login-box h1{margin-bottom:12px}
+.login-box .field{display:block;margin-top:23px;font-size:13px}
+.login-box .primary{width:100%;margin-top:25px}
+.login-box .sub{margin-top:14px}
+.mobile-back{display:none}
+@media(min-width:1600px){.app{max-width:1640px;margin:22px auto;height:calc(100dvh - 44px)}
+.messages{padding-left:65px;padding-right:65px}
+}
+
+@media(max-width:1100px){.app{grid-template-columns:64px 260px minmax(0,1fr);margin:8px;height:calc(100dvh - 16px)}
+.top{padding:0 16px}
+.messages{padding:15px 20px}
+.chat-head{padding:0 20px}
+.msg-content{max-width:85%}
+.company{max-width:180px;overflow:hidden;text-overflow:ellipsis}
+}
+
+@media(max-width:760px){.app{margin:0;height:100dvh;border-radius:0;grid-template-columns:55px minmax(0,1fr);grid-template-rows:50px minmax(0,1fr)}
+.rail{padding:10px 2px}
+.nav{width:47px}
+.brand{width:32px;height:32px}
+.top{grid-column:2;gap:8px;padding:0 10px}
+.top .global-search{font-size:12px}
+.sidebar{display:none;grid-column:2}
+.main{grid-column:2}
+.app.show-list .sidebar{display:flex}
+.app.show-list .main{display:none}
+.mobile-back{display:inline-flex}
+.chat-head{padding:0 10px;height:68px;gap:8px}
+.chat-head .avatar{display:none}
+.chat-head h2{font-size:15px}
+.chat-actions{gap:0}
+.chat-actions .plain{font-size:11px;padding:5px}
+.messages{padding:14px 10px}
+.msg{gap:7px}
+.msg>.avatar{width:28px;height:28px;font-size:11px;border-radius:9px}
+.msg-content{max-width:calc(100% - 35px)}
+.bubble{padding:10px;font-size:12px}
+.file-card{width:100%;padding:10px}
+.composer{padding:9px 12px}
+.compose-foot small{font-size:10px}
+.dialog-body{padding:18px}
+.top .icon{width:30px}
+}
+
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}
+}
+
+body{display:flow-root}
+.session-title strong{flex-shrink:1}
+.session-title .tag{font-size:9px}
+button[hidden],label[hidden]{display:none!important}
+
+@media(max-width:760px){.chat-head>div:not(.chat-actions){min-width:0;flex:1}
+.chat-head h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-head .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-actions{flex-shrink:0}
+.chat-actions .plain{white-space:nowrap}
+.top .global-search{min-width:0}
+}
+
+
+[hidden]{display:none!important}
+.login{overflow:auto;padding:16px}.login-box{max-width:calc(100vw - 32px)}
+.login-box .primary,.nav,.icon,#send button,.chat-actions label{min-height:44px}
+.rail{overflow:auto}.nav{padding:6px 0;flex-shrink:0;min-height:60px}
+.summary,.author,.compose-foot small,.nav:not(.active){color:#586d80}
+.summary,.global-search,.company,.chat-head h2,.chat-head .sub,#filename,.side-foot{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.top .global-search{border:1px solid var(--line);min-width:0;color:var(--ink)}
+.top .company{max-width:28%}.chat-head .grow,.file-card strong,.tools{min-width:0}
+.chat-actions label{display:flex;align-items:center;gap:4px;cursor:pointer;font-size:12px;color:var(--muted)}
+.messages,.bubble,.author,dialog{overflow-wrap:anywhere}.messages:empty:before{content:'暂无消息';display:block;text-align:center;color:var(--muted);padding:30px}
+blockquote{border-left:3px solid #cad9e8;margin:0 0 6px;padding:4px 8px;color:#586d80;font-size:12px}
+.file-card{width:min(310px,100%);color:var(--blue)}.file-card strong{flex:1}
+.composer textarea:focus-visible{box-shadow:0 0 0 2px var(--blue-soft)}
+#hint:empty{display:none}.danger{margin-top:10px}
+#knowledge{grid-column:2/-1;overflow:auto;padding:24px clamp(16px,3vw,40px) 40px}
+#knowledge h1{margin-bottom:12px;font-size:20px;font-weight:500}
+dialog{width:min(430px,92vw);padding:24px;border:0;border-radius:16px;color:inherit;box-shadow:var(--shadow)}
+dialog::backdrop{background:#20385555}dialog p,dialog select,dialog textarea{margin:12px 0}dialog button{padding:10px}
+#confirm{background:var(--blue);color:white}
+@media(max-width:760px){.top .company,.compose-foot small{display:none}.compose-foot{justify-content:end}.composer textarea,.top input.global-search{font-size:16px}.bubble{font-size:14px}.icon,.quiet,.file-card{min-width:44px;min-height:44px}.chat-head{gap:3px;padding:0 6px}.chat-actions label{gap:0}.composer{padding-bottom:max(9px,env(safe-area-inset-bottom))}.login-box{padding:26px}}
+@media(max-height:480px){.composer textarea{height:42px}.composer{padding:3px 12px}.compose-foot{margin:0}.chat-head{height:52px}.tools{margin:0}.rail{gap:3px}.brand{margin-bottom:0}}
+</style>
+<body>
+<div id="login" class="login"><section class="login-box">
+  <div class="brand">微</div><h1>回到你的协作空间</h1>
+  <p class="sub">使用 MaaS 企业账号，与同事和数字员工一起工作。</p>
+  <button id="start" class="primary">进入企业空间</button>
+  <p class="sub" id="status" role="status"></p>
+  <a id="authorize" target="_blank" rel="noopener noreferrer" hidden>重新打开登录页</a>
+</section></div>
+<div class="app" id="chat" hidden>
+  <nav class="rail" aria-label="主导航">
+    <div class="brand" title="微元">微</div>
+    <button class="nav" id="inbox"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 11a8 8 0 0 1-8 8H6l-4 3 2-6A9 9 0 1 1 21 11Z"/></svg> 消息</button>
+    <button class="nav" id="contacts"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M16 21v-3a5 5 0 0 0-10 0v3M16 4a4 4 0 0 1 0 8m3 3a5 5 0 0 1 3 5M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0"/></svg> 通讯录</button>
+    <button class="nav" id="library"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h7l2 3h9v12H3ZM3 6V3h6l3 3h9v3"/></svg> 知识库</button>
+    <div class="grow"></div>
+    <button class="nav" id="exit" aria-label="退出登录"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3H3v18h6M9 12h13m-5-5 5 5-5 5"/></svg> 退出</button>
+  </nav>
+  <header class="top">
+    <span class="company">数字员工</span>
+    <input class="global-search" id="search" type="search" aria-label="搜索会话和联系人" placeholder="搜索会话和联系人">
+    <div class="grow"></div><span class="company" id="who"></span><span class="avatar small" id="self"></span>
+  </header>
+  <aside class="sidebar">
+    <div class="side-head"><h2 id="heading">消息</h2></div>
+    <div class="session-list"></div><footer class="side-foot" id="department"></footer>
+  </aside>
+  <main class="main">
+    <header class="chat-head">
+      <button class="mobile-back icon" aria-label="返回列表"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+      <span id="face" class="avatar"></span>
+      <div class="grow"><h2 id="title"></h2><p class="sub" id="role"></p></div>
+      <div class="chat-actions"><label><input type="checkbox" id="archive">历史归档</label></div>
+    </header>
+    <div class="banner info" id="readonly" hidden></div>
+    <section class="messages" aria-label="消息记录"></section>
+    <p class="banner" role="alert" id="hint"></p>
+    <form id="send" class="composer">
+      <div class="tools" hidden>
+        <input id="attachment" type="file" accept=".txt,.md,.csv,.tsv,.xlsx" hidden>
+        <button type="button" class="icon" id="pick" aria-label="添加附件"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 13 6-6a3 3 0 0 1 4 4L9 21a5 5 0 0 1-7-7L13 3"/></svg></button>
+        <small id="filename"></small><button type="button" id="remove" class="icon" aria-label="移除附件" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+      <textarea maxlength="1000" placeholder="输入消息…" aria-label="消息"></textarea>
+      <div class="compose-foot"><small>Enter 发送，Shift + Enter 换行</small><button class="primary" id="submit">发送</button></div>
+    </form>
+  </main>
+  <section id="knowledge" hidden></section>
+</div>
+<dialog id="share" aria-label="转交文件副本"><form id="copy">
+<h3>转交文件副本</h3><p id="artifact"></p><label>接收员工 <select id="target" required></select></label>
+<p><label>处理要求<br><textarea id="task" required rows="4" maxlength="1000" style="width:94%"></textarea></label></p>
+<p>仅发送这份文件和处理要求，不共享工作区。副本发出后无法撤回。</p>
+<button type="button" id="cancel">取消</button> <button id="confirm">确认转交</button><p id="shareError" role="alert"></p></form></dialog>
+<script>
+ 'use strict'
+const $=selector=>document.querySelector(selector)
+const client=new URLSearchParams(location.search).get('desktop')==='1'?'desktop':'web'
+const group={id:'',name:'企业群',role:'企业内部群聊'}
+const messages=$('.messages'), search=$('#search'), archive=$('#archive'), input=$('#send textarea')
+const attachment=$('#attachment'), hint=$('#hint'), link=$('#authorize'), start=$('#start')
+let token='', me, people=[], room=group, grant, view='inbox', timer, attempt=0, generation=0, requestId=0, snapshot=''
+const errors=new Map(Object.entries({
+  UNAUTHORIZED:'登录已失效，请重新登录', FORBIDDEN:'没有操作权限，请联系企业管理员',
+  NOT_FOUND:'未找到相应记录', CONFLICT:'状态已变化，请刷新后重试',
+  UNAVAILABLE:'服务暂时不可用，请稍后重试', INVALID_REQUEST:'请求无效，请检查输入',
+  EXPIRED:'登录请求已过期，请重新登录', SSO_EXPIRED:'登录请求已过期，请重新登录'
+}))
+async function post(path,body,session=''){
+  const headers={'Content-Type':'application/json'}
+  if(session) headers.Authorization='Bearer '+session
+  let response, result
+  try{
+    response=await fetch(path,{method:'POST',headers,body:JSON.stringify(body),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(30000)})
+    result=response.status===204?{}:await response.json().catch(()=>null)
+  }catch{throw Error('连接失败，请检查网络后重试')}
+  if(!response.ok||!result||result.error){
+    const code=result?.error
+    if(response.status===401 && session && session===token) reset(errors.get('UNAUTHORIZED'))
+    throw Error(errors.get(code)||(/[\u4e00-\u9fff]/.test(code)?code:'请求未成功，请稍后重试'))
+  }
+  return result
+}
+const api=(op,data={})=>post('/member/'+op,data,token)
+function reset(message=''){
+  ++attempt; ++generation; ++requestId; clearTimeout(timer)
+  token=''; people=[]; me=null; grant=null; room=group; snapshot=''
+  $('#share').close(); $('#copy').reset(); $('#send').reset(); archive.checked=false
+  for(const selector of ['.messages','.session-list','#knowledge','#who','#self','#department','#title','#role','#target','#artifact','#hint','#filename']) $(selector).replaceChildren()
+  search.value=''; link.hidden=true; link.removeAttribute('href'); start.disabled=false
+  start.textContent='进入企业空间'; $('#status').textContent=message
+  $('#chat').hidden=true; $('#login').hidden=false
+}
+start.onclick=async()=>{
+  const id=++attempt
+  start.disabled=true; link.hidden=true; $('#status').textContent='正在打开企业登录页…'
+  try{
+    const {url,nonce}=await post('/sso/start',{client})
+    if(id!==attempt)return
+    if(!nonce||!url||!/^https?:$/.test(new URL(url,location.href).protocol)) throw Error('登录地址无效，请重试')
+    link.href=url; link.hidden=false; link.click()
+    $('#status').textContent='请在浏览器中完成登录，完成后自动进入。'
+    start.textContent='重新登录'; start.disabled=false
+    while(id===attempt){
+      await new Promise(resolve=>setTimeout(resolve,2000))
+      if(id!==attempt)return
+      const result=await post('/sso/poll',{nonce})
+      if(id!==attempt)return
+      if(result.pending===true)continue
+      if(typeof result.session!=='string'||!result.session)throw Error('登录已过期，请重试')
+      token=result.session; start.disabled=true; link.hidden=true; link.removeAttribute('href')
+      $('#status').textContent='正在载入会话…'
+      const user=await api('me')
+      if(id!==attempt)return
+      me=user; people=user.people
+      $('#who').textContent=me.name; $('#self').textContent=me.name.slice(-2)
+      $('#department').textContent=[me.name,me.department].filter(Boolean).join(' · ')
+      $('#login').hidden=true; $('#chat').hidden=false
+      view='inbox'; openRoom(group); navigate('inbox'); return
+    }
+  }catch(e){if(id===attempt)reset(e instanceof TypeError?'无法打开企业空间，请重试':e.message)}
+}
+$('#exit').onclick=async()=>{
+  const session=token
+  reset('正在退出…'); start.disabled=true
+  try{await post('/sso/logout',{},session); reset()}
+  catch{reset('本地已退出，服务端注销未确认。')}
+}
+function el(tag,cls,text){
+  const node=document.createElement(tag); node.className=cls
+  if(text!=null)node.textContent=text
+  return node
+}
+function avatar(person){
+  const face=el('span','avatar'+(person.id?' ai':''))
+  face.setAttribute('aria-hidden','true')
+  face.append($(person.id?'#contacts svg':'#inbox svg').cloneNode(true))
+  return face
+}
+function list(){
+  const root=$('.session-list'), term=search.value.trim().toLowerCase()
+  root.replaceChildren()
+  for(const person of view==='contacts'?people:[group,...people]){
+    if(![person.name,person.role,person.id].some(s=>s?.toLowerCase().includes(term)))continue
+    const button=el('button','session'+(person===room?' selected':''))
+    const body=el('span','session-body'), title=el('span','session-title')
+    title.append(el('strong','',person.name))
+    if(person.id)title.append(el('span','tag',person.status==='paired'?'数字员工':'已离职'))
+    body.append(title,el('span','summary',person.role))
+    button.append(avatar(person),body); button.onclick=()=>openRoom(person)
+    root.append(button)
+  }
+  if(!root.childElementCount)root.append(el('p','side-head sub',term?'没有匹配的会话或联系人':'暂无数字员工'))
+}
+// 独立知识库接入点：仅由知识库服务确认授权后挂载，不读取会话或附件。
+function mountKnowledge(root){
+  root.replaceChildren(el('h1','','知识库'),el('p','sub','企业知识库未授权，请联系企业管理员。'))
+}
+function navigate(next){
+  const previous=view
+  view=next; search.value=''
+  const library=view==='library'
+  for(const item of ['inbox','contacts','library']){
+    $('#'+item).classList.toggle('active',item===view)
+    $('#'+item).setAttribute('aria-pressed',item===view)
+  }
+  $('#chat').classList.toggle('show-list',!library)
+  $('.sidebar').hidden=$('.main').hidden=search.hidden=library
+  $('#knowledge').hidden=!library
+  if(library){clearTimeout(timer); ++requestId; mountKnowledge($('#knowledge')); return}
+  $('#heading').textContent=view==='contacts'?'通讯录':'消息'
+  list(); if(previous==='library')reload()
+}
+for(const item of ['inbox','contacts','library'])$('#'+item).onclick=()=>navigate(item)
+search.oninput=()=>{$('#chat').classList.add('show-list'); list()}
+$('.mobile-back').onclick=()=>$('#chat').classList.add('show-list')
+function openRoom(person){
+  ++generation; room=person; archive.checked=false
+  $('#chat').classList.remove('show-list'); search.value=''
+  $('#title').textContent=person.name; $('#role').textContent=person.role
+  const face=avatar(person); face.id='face'; $('#face').replaceWith(face)
+  list(); changeHistory()
+}
+function changeHistory(){
+  ++generation; snapshot=''; hint.textContent=''; messages.textContent='正在加载…'
+  const retired=room.id && room.status!=='paired'
+  $('#readonly').hidden=!(archive.checked||retired)
+  $('#readonly').textContent=archive.checked?'历史归档 · 只读':'该员工已离职，仅可查看历史消息'
+  $('#send').hidden=archive.checked||!!retired; $('#send').reset(); fileLabel()
+  $('.tools').hidden=!room.id; reload()
+}
+archive.onchange=changeHistory
+function renderRows(rows,employee,archived){
+  const tail=!snapshot||messages.scrollHeight-messages.scrollTop-messages.clientHeight<40
+  const fragment=document.createDocumentFragment(), byId=new Map(rows.map(m=>[m.id,m]))
+  for(const m of rows){
+    const mine=m.author===me.member, person=people.find(p=>p.id===m.author)
+    const name=mine?me.name:person?.name||m.author
+    const row=el('article',mine?'msg mine':'msg'), content=el('div','msg-content')
+    row.dataset.author=m.author; row.dataset.quote=m.quote||''; row.dataset.id=m.id
+    row.append(person?avatar(person):el('span','avatar',name.slice(-2)),content)
+    content.append(el('div','author',name))
+    if(m.quote)content.append(el('blockquote','',byId.get(m.quote)?.body?.slice(0,100)||'引用消息 '+m.quote))
+    if(m.body)content.append(el('div','bubble',m.body))
+    m.files.forEach((name,index)=>{
+      const file=el('button','file-card'), current=generation
+      file.append($('#library svg').cloneNode(true),el('strong','',name),'下载')
+      file.onclick=async()=>{
+        file.disabled=true
+        try{
+          const f=await api('download',{employee,mid:m.id,index,archive:archived})
+          if(current!==generation)return
+          const a=el('a',''); a.download=f.name; const blob=new Blob([Uint8Array.from(atob(f.data),c=>c.charCodeAt(0))],{type:'application/octet-stream'}); a.href=URL.createObjectURL(blob); a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+        }catch(e){if(current===generation)hint.textContent=e.message}
+        finally{file.disabled=false}
+      }
+      content.append(file)
+      if(!archived&&employee&&person===room&&m.quote&&/\.(txt|md)$/i.test(name)&&room.status==='paired'&&people.some(p=>p!==room&&p.status==='paired')){
+        const copy=el('button','quiet','转交副本'); copy.onclick=()=>offer(employee,m.id,index,name); content.append(copy)
+      }
+    })
+    fragment.append(row)
+  }
+  messages.replaceChildren(fragment)
+  if(tail)messages.scrollTop=messages.scrollHeight
+}
+async function reload(){
+  clearTimeout(timer); timer=null
+  if(!token||view==='library')return
+  const id=++requestId, employee=room.id, archived=archive.checked
+  try{
+    const {rows}=await api('history',{employee,archive:archived})
+    if(id!==requestId)return
+    const next=JSON.stringify(rows)
+    if(next!==snapshot){renderRows(rows,employee,archived); snapshot=next}
+    if(hint.dataset.history===hint.textContent)hint.textContent=''
+  }catch(e){
+    if(id!==requestId)return
+    if(!snapshot)messages.textContent='消息加载失败'
+    hint.dataset.history=hint.textContent=e.message
+  }finally{if(id===requestId&&!archived)timer=setTimeout(reload,3500)}
+}
+function offer(source,mid,index,name){
+  const targets=people.filter(p=>p.id!==source&&p.status==='paired')
+  $('#target').replaceChildren(new Option('请选择',''),...targets.map(p=>new Option(`${p.name} · ${p.role} (${p.id.slice(-6)})`,p.id)))
+  $('#artifact').textContent=`${people.find(p=>p.id===source).name} → ${name}`
+  $('#copy').reset();$('#shareError').textContent='';grant={source,mid,index};$('#share').showModal()
+}
+$('#cancel').onclick=()=>$('#share').close()
+$('#copy').onsubmit=async e=>{
+  e.preventDefault();const employee=$('#target').value,text=$('#task').value.trim(),session=token
+  if(!text||!employee||!grant||grant.source!==room.id)return
+  $('#confirm').disabled=true;$('#cancel').disabled=true
+  try{
+    await api('send',{employee,text,share:grant})
+    if(session!==token)return
+    $('#share').close();navigate('inbox');openRoom(people.find(p=>p.id===employee));$('#hint').textContent='已转交副本'
+  }catch(err){$('#shareError').textContent=err.message+'，请先检查接收方会话。'}
+  finally{$('#confirm').disabled=false;$('#cancel').disabled=false}
+}
+$('#share').oncancel=e=>{if($('#confirm').disabled)e.preventDefault()}
+function fileLabel(){
+  $('#filename').textContent=attachment.files[0]?.name||'Excel 或 UTF-8 文本 · 最大 512 KiB'
+  $('#remove').hidden=!attachment.files.length
+}
+$('#pick').onclick=()=>attachment.click()
+attachment.onchange=fileLabel
+$('#remove').onclick=()=>{attachment.value=''; fileLabel()}
+input.onkeydown=e=>{
+  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){
+    e.preventDefault(); if(!e.repeat&&!$('#submit').disabled)$('#send').requestSubmit()
+  }
+}
+$('#send').onsubmit=async e=>{
+  e.preventDefault()
+  const form=e.target, employee=room.id, text=input.value, file=attachment.files[0], current=generation
+  const btn=$('#submit')
+  if(form.hidden||btn.disabled||(!text.trim()&&!file))return
+  btn.disabled=true; hint.textContent=''
+  try{
+    const body={employee,text}
+    if(file){
+      if(!employee)throw Error('请先切换到员工私聊')
+      if(!file.size||file.size>524288||!/[.](csv|tsv|txt|md|xlsx)$/i.test(file.name))throw Error('请选择非空 Excel 或 UTF-8 文本，最大 512 KiB')
+      const bytes=new Uint8Array(await file.arrayBuffer());let raw=''
+      for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192))
+      body.file={name:file.name,mime:file.type||'application/octet-stream',dataBase64:btoa(raw)}
+    }
+    if(current!==generation)return
+    await api('send',body)
+    if(current!==generation)return
+    if(input.value===text)input.value=''
+    if(file===attachment.files[0]){attachment.value=''; fileLabel()}
+    await reload()
+  }catch(e){if(current===generation)hint.textContent=e.message+'，请核对会话后再试。'}
+  finally{btn.disabled=false}
+}
+</script>
+</body></html>

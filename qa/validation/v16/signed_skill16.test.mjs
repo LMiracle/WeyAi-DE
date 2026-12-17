@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {generateKeyPairSync} from 'node:crypto';
+import {issue,validate} from '../../../de-server/tenant/skill16.mjs';
+const {publicKey,privateKey}=generateKeyPairSync('ed25519');
+const args={tenant:'t1',employee:'e1',revision:1,version:'1.2.0',body:'交接记录只包含事实。'};
+const packet=issue(args,privateKey);
+assert.equal(validate(packet,args,publicKey).version,'1.2.0');
+for(const change of [{employee:'e2'},{tenant:'t2'},{revision:2}])assert.throws(()=>validate(packet,{...args,...change},publicKey));
+for(const change of [{body:'changed'},{version:'1.3.0'},{plugins:['tool-bash']},{signature:'bad'}])assert.throws(()=>validate({...packet,...change},args,publicKey));
+assert.throws(()=>validate(packet,args,generateKeyPairSync('ed25519').publicKey));
+for(const change of [{version:'1.0.0'},{version:'../x'},{body:'---\nname: x'},{body:''}])assert.throws(()=>issue({...args,...change},privateKey));
+console.log('PASS signature, scope, revision, tamper, metadata, signer and version');

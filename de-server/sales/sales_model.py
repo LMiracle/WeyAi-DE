@@ -15,7 +15,7 @@ def need(ok,code='SALES_PROTOCOL'):
 class Local:
     def __init__(self,port):self.port=port
     def request(self,url,data=None):
-        with closing(HTTPConnection('127.0.0.1',self.port,timeout=65 if url=='/api/generate' else 13)) as c:
+        with closing(HTTPConnection('127.0.0.1',self.port,timeout=65 if url=='/api/generate' else getattr(self,'chat_timeout',13))) as c:
             c.request('GET' if data is None else 'POST',url,None if data is None else json.dumps(data).encode(),{'Content-Type':'application/json'})
             with c.getresponse() as r:
                 raw=r.read(131073);need(r.status==200 and len(raw)<=131072,'LOCAL_MODEL_HTTP');return json.loads(raw)
@@ -73,9 +73,9 @@ def model_root():
 
 
 @contextmanager
-def local():
+def local(port=0):
     with socket.socket() as sock:
-        sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
+        sock.bind(('127.0.0.1',port));port=sock.getsockname()[1]
     exe=ollama_executable()
     root=model_root()
     env=dict(os.environ,OLLAMA_HOST='127.0.0.1:'+str(port),OLLAMA_MODELS=str(root),OLLAMA_NO_CLOUD='1',OLLAMA_NUM_PARALLEL='1')
@@ -118,7 +118,7 @@ class Mailbox:
             need(body.get('tools') in (None,[]) and msgs[-1]['role']=='user' and body.get('origin'),'ONLINE_TEXT_ONLY')
         else:need(len(body['tools'])==1 and body['tools'][0]['function']['name']==TOOLS)
         with self.lock:
-            need(self.job is None and len(self.calls)<64,'TURN_LIMIT')
+            need(self.job is None and len(self.calls)<(100 if getattr(self,'resident',False) else 64),'TURN_LIMIT')
             if msgs[-1]['role']=='tool':
                 prior=self.last;need(prior and msgs[:-2]==prior[0] and msgs[-1]['tool_call_id']==prior[1] and msgs[-2]['tool_calls']==[prior[2]],'UNBOUND_RESULT')
                 mid=prior[3];self.last=None

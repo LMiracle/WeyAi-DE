@@ -43,19 +43,31 @@ def sha(text):return hashlib.sha256(text.encode()).hexdigest()
 
 
 class Online:
-    def __init__(self,root,folder=None):
+    def __init__(self,root,folder=None,*,limit=LIMIT):
+        if type(limit)!=int or not 1<=limit<=100:raise ValueError('ONLINE_LIMIT')
+        self.limit=limit
         self.path,self._key=llm._config(root)
         self.folder=folder
         self.cancelled=threading.Event();self.lock=threading.Lock();self.active=None
-        self.stats=dict(kind='online',host=llm._HOST,name=llm._PIN,limit=LIMIT,attempts=[],accepted=0)
+        self.stats=dict(kind='online',host=llm._HOST,name=llm._PIN,limit=self.limit,attempts=[],accepted=0)
 
     def close(self):
         self.cancelled.set()
         with self.lock:
             if self.active:self.active.cancel()
 
-    def infer(self,job):
-        packet=project(job['messages']);origin=job['origin']
+    def infer(self,job,*,agent=False,employee=None):
+        if agent:
+            from agent_loop import POLICY as agent_policy
+            if employee is not None:
+                from employee_identity import system
+                agent_policy=system(employee,agent_policy)
+            rows=job['messages']
+            if rows[0]!=dict(role='system',content=agent_policy) or not llm._bounded_text(rows[1]['content'],800):raise ValueError('ONLINE_SCOPE')
+            if any(not llm._bounded_text(m['content'],8192) for m in rows):raise ValueError('ONLINE_TEXT')
+            packet=dict(model=llm._PIN,messages=rows,store=False,stream=False,max_tokens=1024)
+        else:packet=project(job['messages'])
+        origin=job['origin']
         if not re.fullmatch(r'm-[a-zA-Z0-9_-]{1,126}',origin):raise ValueError('ONLINE_ORIGIN')
         wire=llm._encode(packet).encode()
         if self._key.encode() in wire:raise ValueError('ONLINE_SECRET')
@@ -64,7 +76,7 @@ class Online:
         cancel=llm._Cancellation()
         with self.lock:
             if self.cancelled.is_set() or self.active:raise ValueError('ONLINE_STOPPED')
-            if len(attempts)>=LIMIT:raise ValueError('ONLINE_LIMIT')
+            if len(attempts)>=self.limit:raise ValueError('ONLINE_LIMIT')
             if any(x['origin']==origin for x in attempts):raise ValueError('DUPLICATE_ORIGIN')
             # Crash-safe reservation, never reissue a timed out or unconfirmed POST.
             with (self.folder/('attempt-'+str(len(attempts)+1)+'.json')).open('x',encoding='ascii') as f:

@@ -1,0 +1,18 @@
+services:
+  server:
+    environment: &remote
+      DE_MODEL_DELIVERY: sealed
+      DE_MODEL_REMOTE_NAME: ${DE_MODEL_REMOTE_NAME:?required}
+      DE_MODEL_REMOTE_TENANT: ${DE_MODEL_REMOTE_TENANT:?required}
+      DE_MODEL_REMOTE_URL: ${DE_MODEL_REMOTE_URL:?required}
+    secrets: [de_provider, de_slot_wrap]
+  worker1:
+    environment:
+      <<: *remote
+      DE_ALLOW_EXTERNAL_MODEL: ${DE_ALLOW_EXTERNAL_MODEL:?required}
+    secrets: [de_slot_wrap]
+secrets:
+  de_provider:
+    file: ${DE_REMOTE_SECRET_PATH:?required}
+  de_slot_wrap:
+    file: ${DE_SLOT_WRAP_PATH:?required}

@@ -44,7 +44,7 @@ class Maintenance:
             need(json.loads(scope)==[s.cfg['target'],s.computer,s.room,s.owner],'WORKSPACE_CHANGED')
             settled={e['mid'] for (v,) in db.execute('SELECT entry FROM trace') if (e:=json.loads(v))['stage']=='settled'}
             rows=db.execute('SELECT mid,question,rid,answer FROM confirmed ORDER BY rowid').fetchall()
-            pending=db.execute('SELECT origin,ask,decision,reply FROM pending ORDER BY origin').fetchall()
+            pending=[] if self.box.online else db.execute('SELECT origin,ask,decision,reply FROM pending ORDER BY origin').fetchall()
             claims={r[0] for r in db.execute('SELECT id FROM claims')}
         chats=[];members=set()
         for actor,room in ((s.owner,im.dm),('A-peer',im.other)):
@@ -58,8 +58,14 @@ class Maintenance:
                  visible[rid]['author']==s.employee and visible[rid]['quote']==mid,'HISTORY_CHANGED')
         return key([scope,rows,pending,chats,sorted(claims)]),len(rows)
 
+    def pin(self,version):
+        if self.box.online:
+            need(version==bundle.ONLINE_PIN['version'],'WRONG_PROGRAM')
+            return bundle.ONLINE_PIN
+        return bundle.PINS[version]
+
     def program(self):
-        v=self.control.read_text();pin=bundle.PINS[v]
+        v=self.control.read_text();pin=self.pin(v)
         leaf=self.s.jail/'opt/weyai-de/pilot-programs'/v/'tenant_worker.py'
         need(v==self.version and leaf.resolve()==leaf and self.rt.w.file_sha(leaf)==pin['worker'],'PACKAGE_DRIFT')
         return pin
@@ -132,9 +138,10 @@ class Maintenance:
         need(all(t[k]==s.cfg[k] for k in ('target','revision','digest','computer','room')) and t['format']=='de-pilot-maintain/1','TARGET_DRIFT')
         Ed25519PublicKey.from_public_bytes(bytes.fromhex(s.cfg['public'])).verify(bytes.fromhex(sig),canon(t).encode())
         need(type(t['expires']) is int and time.time()<t['expires']<=time.time()+90 and re.fullmatch('[0-9a-f]{32}',t['request_id']),'STALE_CONTROL')
+        need(not self.box.online or action in ('pause','resume'),'INVALID_CONTROL')
         cur=self.status();need(accept_control(action,cur,t['generation']) and cur['anchor']==t['anchor'],'STALE_CONTROL')
         nxt={'upgrade':'1.0.1','rollback':'1.0.0'}.get(action,self.version)
-        need((t['version'],t['next'],t['worker'])==(self.version,nxt,bundle.PINS[nxt]['worker']),'WRONG_PROGRAM')
+        need((t['version'],t['next'],t['worker'])==(self.version,nxt,self.pin(nxt)['worker']),'WRONG_PROGRAM')
         self.signature=sig;self.ticket=t;self.steps=[];self.state='unknown';self.attempt=t['request_id']
         before=self.inspect();role=self.target['tenant'];e=s.employee
         self.f.private_file(s.registry/('intent-'+self.attempt),canon(t).encode())
@@ -149,7 +156,7 @@ class Maintenance:
         elif action=='pause':self.stop_old()
         else:self.start_candidate()
         after=self.inspect();need(after['anchor']==before['anchor'] and after['storage']==before['storage'] and
-            after['package']==bundle.PINS[nxt] and after['online']==(action!='pause'),'MAINTENANCE_DRIFT')
+            after['package']==self.pin(nxt) and after['online']==(action!='pause'),'MAINTENANCE_DRIFT')
         self.generation+=1;self.state='paused' if self.paused else 'running'
         self.last=dict(action=action,request_id=self.attempt,generation=self.generation,version=nxt)
         proof=dict(self.last,before=before,after=after,steps=self.steps,confirmed=self.retained()[1],inodes=self.storage)

@@ -1,0 +1,15 @@
+services:
+  server:
+    environment: &catalog
+      DE_MODEL_REMOTE_NAME: ${DE_MODEL_REMOTE_NAME:?required}
+      DE_MODEL_REMOTE_TENANT: ${DE_MODEL_REMOTE_TENANT:?required}
+  worker1:
+    environment:
+      <<: *catalog
+      DE_MODEL_REMOTE_KEY_FILE: /run/secrets/remote_key
+      DE_MODEL_REMOTE_URL: ${DE_MODEL_REMOTE_URL:?required}
+      DE_ALLOW_EXTERNAL_MODEL: ${DE_ALLOW_EXTERNAL_MODEL:?required}
+    secrets: [remote_key]
+secrets:
+  remote_key:
+    file: ${DE_REMOTE_SECRET_PATH:?required}

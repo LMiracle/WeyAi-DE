@@ -1,0 +1,162 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WeyAi · 数字员工管理</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f8;color:#142b40;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;overflow-wrap:anywhere}header{background:#132c40;color:white;padding:16px 5%;display:flex;align-items:center;gap:12px;flex-wrap:wrap}header strong{font-size:20px;margin-right:auto}main{max-width:1100px;margin:auto;padding:20px}section,dialog{border:1px solid #d7e0e6;padding:22px;background:white;border-radius:14px;margin-bottom:18px}h1{font-size:25px}h2{font-size:18px;margin:0 0 16px}form,article,.line{display:flex;flex-wrap:wrap;gap:12px;align-items:end}article,.line{align-items:center;border-top:1px solid #e4e9ed;padding:14px 0;margin-top:12px}b{margin-right:auto}label{display:grid;gap:4px;flex:1 1 160px;min-width:0}input,select,button,textarea{font:inherit;min-height:44px;padding:8px 12px;border:1px solid #adbfcb;border-radius:8px;min-width:0;max-width:100%;background:white;color:inherit}button{cursor:pointer;color:#155c59;font-weight:600}form button{background:#08645e;color:white;border:none}button:hover{box-shadow:0 0 0 2px #71b9b0}button:disabled{opacity:.55;cursor:wait}small{color:#496277;font-size:14px}em{background:#e1f4ed;color:#126048;padding:4px 10px;border-radius:6px;font-style:normal}.danger,#error{color:#a12b26}details{width:100%}summary{cursor:pointer;padding:8px 0}dialog{margin:auto;width:min(490px,90%)}dialog input{width:100%;margin-bottom:14px}dialog::backdrop{background:#10273880}#login{max-width:480px;margin:12vh auto}#error{position:sticky;top:0;background:#fff1ed;z-index:2}#error:not(:empty){padding:14px}output{color:#185c54} [hidden]{display:none!important}
+#onboard fieldset{width:100%;min-width:0;border:1px solid #adbfcb;border-radius:8px}#onboard fieldset label{display:flex;align-items:center;gap:8px;min-height:44px}#pluginBox label{display:inline-flex;margin-right:16px}#onboard input[type=checkbox]{min-height:20px;width:20px;flex-shrink:0;accent-color:#08645e}
+</style><header><strong>WeyAi　/　数字员工管理</strong><small id="liveNotice" role="status"></small><span id="identity"></span><button hidden id="refresh">刷新状态</button><button hidden id="change">修改密码</button><button hidden id="out">退出</button></header><main><div role="alert" id="error"></div>
+<section id="login"><h1>超级管理员登录</h1><form id="auth" method="post"><label>账号<input name="username" autocomplete="username" required maxlength="64"></label><label>密码<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label><button>登录</button></form></section>
+<section id="passwordPanel" hidden><h2>修改登录密码</h2><form id="passwordForm" method="post"><label>当前密码<input name="current" type="password" autocomplete="current-password" required></label><label>新密码（至少 12 位）<input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="256"></label><label>确认新密码<input id="repeat" type="password" autocomplete="new-password" required></label><button type="submit">保存并重新登录</button><button id="cancelPassword" type="button">取消</button></form></section>
+<div id="workspace" hidden><h1 id="title"></h1><section><h2>模型服务 · WeyToken</h2><form id="setBaseUrl"><label>平台 BaseURL<input name="url" type="url" required maxlength="300" placeholder="https://api.weytoken.com/v1"></label><button>保存地址</button></form><small id="routeStatus"></small><p>适用于所有企业新入职的数字员工。已有员工继续使用原地址。每名员工的 APIKey 在入职时单独配置。</p></section><section id="platform"><h2>企业管理</h2><form id="createTenant"><label>企业名称<input name="name" required></label><button>添加企业</button></form><label>当前企业<select id="tenantPicker"></select></label><div id="tenants"></div></section>
+<div id="enterprise"><section><h2>组织与成员</h2><form id="createDepartment"><label>部门名称<input name="name" required></label><label>上级部门<select name="parent"></select></label><button>新增部门</button></form><p id="departments"></p><form id="createMember"><label>成员姓名<input name="name" required></label><label>所属部门<select name="department" required></select></label><button>添加成员</button></form><div id="members"></div></section>
+<section><h2>数字员工</h2><form id="onboard"><label>员工姓名<input name="name" required maxlength="48"></label><label>岗位<input name="role" required maxlength="48"></label><label>负责人<select name="owner" required></select></label><label>授权模型<select name="modelName" required></select></label><small id="modelHint" role="status"></small>
+<fieldset id="employeeProvider" hidden disabled><legend>员工专属模型授权</legend>
+<small id="providerRoute"></small><label>员工 APIKey<input name="apiKey" type="password" required autocomplete="new-password" minlength="8" maxlength="4096"></label>
+<small>每名员工使用独立密钥，保存后不回显。启用工作区授权后，MemOS 默认使用员工授权的对话模型进行摘要和深度学习，向量模型为 kinfra-text-embedding-4b。请求均使用该员工的 APIKey，可能产生费用。</small></fieldset>
+<fieldset id="workspaceBox" disabled hidden>
+<legend>外部模型 · 仅限负责人私聊</legend>
+<label><input type="checkbox" name="dshWorkspace" autocomplete="off">允许外部模型处理该员工的工作区资料</label>
+<small>默认仅发送「在线：」纯文字。勾选后，DSH 可将私聊上下文、档案与记忆、附件、工作区文件内容及工具结果发给所选外部模型。请确认企业允许外发。群聊不在授权范围内。</small>
+</fieldset>
+<details id="weyaiCatalog"><summary>WeyAi 3 插件与运行支持</summary>
+<p>MemOS 长期记忆 · 本地员工默认启用。仅记录负责人私聊问答，群聊不读取；WeyToken 仅在明确授权工作区后使用长期记忆。向量服务不可用时使用关键词检索。</p>
+<p>待适配的可选能力：企业知识库（需要企业授权）、媒体、语音、节省助手、远程连接。</p>
+<small>品牌、账号、旧数据导入与插件仓库属于桌面或平台功能，不按员工配置。</small></details>
+<fieldset id="pluginBox" hidden><legend>员工插件</legend></fieldset><details><summary>工作档案与记忆</summary><label>岗位说明<textarea name="agent" maxlength="1000"></textarea></label><label>人格<textarea name="soul" maxlength="1000"></textarea></label><label>记忆<textarea name="memory" maxlength="1000"></textarea></label><label>规则<textarea name="rules" maxlength="1000"></textarea></label></details><button>确认入职</button><small>请先添加负责人。每名员工独占一个运行实例。</small></form><div id="employees"></div></section></div></div></main>
+<dialog><h2 id="keyTitle"></h2><p>凭证仅显示一次，请保存并安全转交。</p><input id="issued" aria-label="新凭证" readonly><button id="saved">已保存</button></dialog>
+<script>
+const $=s=>document.querySelector(s), statusName={running:'运行中',paused:'已暂停',pending:'待核查',retired:'已离职'};
+let token='',busy=false,displayRevision=0,checking=false;
+let tenantId='';
+const baseTools=new Set(['tool-fs','tool-fs-search','tool-todo','memory']);
+const optional=id=>!baseTools.has(id);
+const globalOps=new Set(['setBaseUrl','createTenant','deleteTenant','sync']);
+function clearScope(){
+  $('#enterprise').hidden=true;
+  for(const f of document.querySelectorAll('#enterprise form'))f.reset();
+  for(const id of ['members','employees','departments','pluginBox'])$('#'+id).replaceChildren();
+  for(const el of document.querySelectorAll('#enterprise select'))el.replaceChildren();
+  $('#issued').value=$('#liveNotice').textContent='';
+}
+$('#tenantPicker').onchange=()=>task(async()=>{tenantId=$('#tenantPicker').value;clearScope();await refresh()});
+async function api(op,body={},global=false){if(!global&&!globalOps.has(op)&&tenantId)body={...body,tenantId};const res=await fetch('/api/'+op,{method:'POST',headers:{...(token?{Authorization:'Bearer '+token}:{}),'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await res.json();if(data.error==='SESSION_EXPIRED')location.reload();if(!res.ok)throw Error(data.error||res.status);return data}
+async function task(fn){if(busy)return;displayRevision++;busy=true;$('#tenantPicker').disabled=true;$('#error').textContent='';document.querySelectorAll('button').forEach(b=>b.disabled=true);try{await fn()}catch(e){$('#error').textContent=({LOGIN_FAILED:'账号或密码错误',LOGIN_LIMIT:'尝试次数过多，请一分钟后再试',LOGIN_UNAVAILABLE:'管理员尚未初始化，请联系部署人员',PASSWORD_UNCHANGED:'新密码不能与当前密码相同',MISMATCH:'两次输入的新密码不一致',FORBIDDEN:'没有操作权限',WORKSPACE_DENIED:'此企业或模型没有工作区授权，请核查加密下发配置',WORKSPACE_DRIFT:'运行实例工作区授权不符，请核查运行实例',PLUGIN_DENIED:'插件与当前模型不兼容',MODEL_DENIED:'当前企业未授权该模型，请先绑定模型或手动选择已授权模型',INVALID_BASE_URL:'请填写 HTTPS 地址，以 /v1 结尾，不含账号、查询参数或片段',ACCOUNT_BOUND:'该账号已绑定其他成员',ORG_CONFLICT:'企业绑定冲突，请检查企业 ID',KEY_IN_USE:'该密钥已绑定其他员工，请使用独立密钥',API_KEY_REQUIRED:'请填写员工专属 APIKey',ACTIVE_EMPLOYEES:'请先办理全部数字员工离职',KEY_UNAVAILABLE:'未挂载可用的模型密钥或加密密钥',KEY_UNCHANGED:'候选密钥与当前相同',STALE:'配置已变化，请重新查询',NO_CAPACITY:'暂无空闲运行实例',NAME_IN_USE:'已有同名数字员工',SYNC_PENDING:'通讯录仍在同步，请稍后刷新'})[e.message]||'结果待核实，请刷新状态：'+e.message}finally{busy=false;$('#tenantPicker').disabled=false;document.querySelectorAll('button').forEach(b=>b.disabled=false)}}
+function node(parent,tag,text){const el=document.createElement(tag);el.textContent=text;parent.append(el);return el}
+function action(row,label,fn,danger=false){const b=node(row,'button',label);if(danger)b.className='danger';b.onclick=()=>task(fn)}
+function select(el,rows){el.replaceChildren(...rows.map(r=>new Option(r.name,r.id)))}
+async function change(op,body){await api(op,body);await refresh()}
+async function refresh(){
+ const directory=await api('state',{},true);
+ if(directory.actor.role!=='platform')throw Error('FORBIDDEN');
+ $('#login').hidden=true;$('#workspace').hidden=$('#refresh').hidden=$('#change').hidden=$('#out').hidden=false;
+ $('#identity').textContent='超级管理员';$('#title').textContent='企业工作台';
+ const savedUrl=directory.provider?.url||'';
+ $('#setBaseUrl input').value=savedUrl;$('#routeStatus').textContent=savedUrl?'当前地址：'+savedUrl:'尚未配置';
+ const tenants=directory.tenants;
+ const current=tenants.find(t=>t.id===tenantId);
+ if(!current){tenantId='';clearScope()}
+ select($('#tenantPicker'),[{name:'请选择企业',id:''},...tenants]);
+ $('#tenantPicker').value=tenantId;
+ $('#tenants').replaceChildren();
+ for(const item of tenants){
+   const row=node($('#tenants'),'div','');row.className='line';node(row,'b',item.name);
+   if(item.id===tenantId)node(row,'small','当前企业');
+   action(row,'同步',()=>change('sync',{tenantId:item.id}));
+   action(row,'删除企业',async()=>{
+     if(!confirm(`确认删除企业「${item.name}」？该企业将停止访问，历史数据保留。`))return;
+     await api('deleteTenant',{id:item.id});if(item.id===tenantId){tenantId='';clearScope()}await refresh();
+   },true);
+ }
+ if(!current)return;
+ $('#enterprise').hidden=true;
+ const s=await api('state');if(s.actor.tenant!==tenantId)throw Error('STALE');
+ $('#enterprise').hidden=false;$('#title').textContent=current.name;
+
+for(const id of ['members','employees'])$('#'+id).replaceChildren();
+for(const item of s.members){const row=node($('#members'),'div','');row.className='line';node(row,'b',item.name);node(row,'small',item.active?'已启用':'已停用');const dep=node(row,'select','');dep.setAttribute('aria-label',item.name+'的部门');select(dep,s.departments);dep.value=item.department;action(row,item.weyUser?`WeyAi · ${item.weyOrg} / ${item.weyUser}`:'绑定 WeyAi',async()=>{
+  const orgId=prompt('WeyToken 企业 ID（清空可解除绑定）',item.weyOrg||'');if(orgId===null)return;
+  const userId=orgId?prompt('WeyToken 用户 ID',item.weyUser||''):'';if(userId===null)return;
+  if(confirm(`${item.name}：${orgId?'允许此账号访问该成员的会话：'+orgId+' / '+userId:'解除授权并注销当前会话'}？`))await change('bindWey',{id:item.id,orgId,userId})
+});action(row,'调岗',()=>change('moveMember',{id:item.id,department:dep.value}));action(row,item.active?'停用':'启用',()=>{if(!item.active||confirm('停用 '+item.name+' 并暂停关联员工？'))return change('setMember',{id:item.id,active:!item.active})},item.active)}
+
+const box=$('#pluginBox');box.replaceChildren();node(box,'legend','可选插件');const plugins=Object.entries(s.pluginCatalog||{}).filter(([id])=>optional(id));for(const [id,title] of plugins){const label=node(box,'label',title);const input=document.createElement('input');input.type='checkbox';input.name='plugins';input.value=id;input.onchange=()=>{if(input.checked)for(const x of box.querySelectorAll('input'))if(x!==input)x.checked=false};label.prepend(input)}const model=$('[name=modelName]');
+const consent=$('[name=dshWorkspace]'),panel=$('#workspaceBox');
+consent.onchange=()=>{
+  box.disabled=model.value.startsWith('openai/');
+  box.hidden=!plugins.length||box.disabled;
+  for(const input of box.querySelectorAll('input'))input.checked=false;
+};
+model.onchange=()=>{
+  panel.hidden=panel.disabled=!(s.dshWorkspaceModels||[]).includes(model.value);
+  consent.checked=false;
+  const auth=$('#employeeProvider'),key=auth.querySelector('input');key.value='';
+  auth.hidden=auth.disabled=model.value!=='openai/gpt-6.2-sol';
+  $('#providerRoute').textContent='供应商：WeyToken · '+(s.provider?.url||'未配置推理地址');
+  key.disabled=!s.provider?.url;key.dataset.route=s.provider?.url||'';
+  const missing=!allowed.includes(model.value);
+  model.dataset.authorized=String(!missing);
+  $('#modelHint').textContent=missing?'当前未授权 gpt-6.2-sol。请先配置 WeyToken 推理地址，或手动选择本地模型。':model.value.startsWith('openai/')?'外部模型 · 默认仅处理「在线：」私聊文本':'本地推理';
+  for(const x of box.querySelectorAll('input'))x.closest('label').hidden=x.value==='tool-bash'&&model.value!=='qwen3:4b';
+  consent.onchange();
+};
+const preferred='openai/gpt-6.2-sol',allowed=[...(s.remoteModels||[]),...s.localModels];
+select(model,[...new Set([preferred,...allowed])].map(id=>({id,name:id.replace(/^openai\//,'')+(id===preferred?' · 默认':'')+(!allowed.includes(id)?'（未授权）':'')})));model.onchange();
+select($('[name=parent]'),[{id:'',name:'无上级'},...s.departments]);select($('[name=department]'),s.departments);select($('[name=owner]'),s.members.filter(m=>m.active));$('#departments').textContent=(s.sync==='synced'?'通讯录已同步':'通讯录待同步')+' · '+(s.departments.map(x=>x.name).join(' / ')||'请先创建部门');
+for(const e of s.employees)$('#employees').append(employeeRow(s,e))}
+function employeeRow(s,e){const plugins=Object.entries(s.pluginCatalog||{}),row=document.createElement('article'),body={id:e.id};row.dataset.id=e.id;row.dataset.state=e.status;row.dataset.grant=e.modelGrant;node(row,'b',e.name+' · '+e.role);node(row,'small','负责人：'+s.members.find(m=>m.id===e.owner)?.name);node(row,'em',statusName[e.status]);node(row,'small',(e.modelName.startsWith('openai/')?'外部 · ':'Ollama · ')+e.modelName);if(e.dshWorkspace)node(row,'small','负责人私聊 · 外部模型可处理上下文与文件');
+const extras=(e.plugins||[]).filter(optional);if(extras.length)node(row,'small','可选插件：'+extras.map(id=>s.pluginCatalog[id]||id).join('、'));
+if(e.status==='retired')return row;if(e.status==='pending'){action(row,'核对并重试',()=>change('retry',body));return row}const out=node(row,'output','');action(row,'查询用量',async()=>{const x=await api('inspect',body);out.textContent='MemOS：'+({active:'已启用',ready:'等待首次私聊',keyword:'仅关键词',llm_error:'深度学习调用失败',error:'记忆服务异常',external_off:'外部模型未开放'}[x.memoryStatus]||'待确认')+' · '+(x.plugins?.filter(optional).length?'插件 '+x.plugins.filter(optional).join('、')+' · '+(x.pluginStatus==='active'?'已加载':'待验证')+' · ':'')+(x.sealed?'密钥已加密下发 · ':x.keyRevision===undefined?'':`密钥 ${x.keyRevision%2?'B':'A'} · 版本 ${x.keyRevision} · `)+'累计调用 '+x.used+' 次 · '+(x.unitFen?'预占 '+x.reservedFen+' / '+x.budgetFen+' 分，每次 '+x.unitFen+' 分':'未设置金额预算')+' · '+(x.tokens?`Token 输入 ${x.tokens.input} / 输出 ${x.tokens.output}（缺回执 ${x.tokens.missing} 次）`:'Token 用量不可用')+(x.tokenPrice?` · ${x.tokenPrice.complete?'Token 估算':'已知小计'} ${x.tokenPrice.knownYuan} 元（输入 ${x.tokenPrice.inputRate}、输出 ${x.tokenPrice.outputRate} 分/百万 Token）`:' · 未核算 Token 费用')+' '+(x.errorCode||'')});const running=e.status==='running',granted=e.modelGrant==='granted',pending=e.modelGrant==='pending';
+node(row,'small',pending?'撤权待送达，员工可能仍在运行':granted?'模型已授权':'模型已撤权');
+action(row,pending?'重试撤权':granted?'撤销模型授权':'重新授权模型',()=>change(granted||pending?'revokeModel':'grantModel',body));
+if(!e.dshWorkspace&&e.modelGrant==='revoked'&&e.modelName.startsWith('openai/'))action(row,'切换模型密钥',async()=>{
+const x=await api('inspect',body);if(!x.standby)throw Error('KEY_UNAVAILABLE');
+const rev=x.keyRevision,next=rev%2?'A':'B';
+if(!confirm(`为 ${e.name} 切换至密钥 ${next}？当前版本 ${rev}。切换后仍暂停，需重新授权并恢复。`))return;
+const r=await api('rotateKey',{...body,revision:rev});out.textContent=`已切换至密钥 ${next}，版本 ${r.keyRevision}，仍暂停。`});
+if(e.status==='paused'&&!e.modelName.startsWith('openai/')&&plugins.some(([id])=>id.startsWith('skill:'))){
+ const current=e.plugins.find(id=>id.startsWith('skill:'))||'';
+ const select=node(row,'select','');select.setAttribute('aria-label',e.name+' 销售交接技能');
+ for(const [id,title] of [['','停用销售交接技能'],...plugins.filter(([id])=>id.startsWith('skill:'))])node(select,'option',title).value=id;
+ if(current&&!s.pluginCatalog[current])node(select,'option',current+'（已签名）').value=current;
+ select.value=current;
+ const upload=node(row,'input','');upload.type='file';upload.accept='.json';upload.setAttribute('aria-label',e.name+' 签名技能文件');
+ node(row,'small',`签发范围：${s.actor.tenant} / ${e.id} / 修订 ${e.skillRevision+1}`);
+ action(row,'安装签名技能',async()=>{
+  const file=upload.files[0];if(!file||file.size>65536)throw Error('请选择不超过 64 KiB 的签名技能 JSON');
+  const packet=JSON.parse(await file.text());
+  if(confirm(`为 ${e.name} 安装销售交接 ${packet.version}？将新开私聊上下文，员工仍暂停。`))await change('installSkill',{...body,packet,revision:e.skillRevision});
+ });
+ action(row,'应用技能版本',()=>{if(current===select.value)throw Error('请选择不同版本或停用');
+ if(confirm(`为 ${e.name} ${select.selectedOptions[0].textContent}？切换后新开私聊上下文，保留聊天记录与工作区，员工仍暂停。`))return change('switchSkill',{...body,skill:select.value,revision:e.skillRevision})});
+}
+if(granted)action(row,running?'暂停':'恢复',()=>change(running?'pause':'resume',body));action(row,'离职',()=>{if(confirm('确定让 '+e.name+' 离职并删除专属工作区？此操作不可撤销。'))return change('retire',body)},true);return row}
+// Update only changed cards. Preserve unsaved onboarding fields and pending uploads.
+setInterval(async()=>{
+ if(checking||busy||document.hidden||$('#enterprise').hidden||$('#workspace').hidden||!token)return;
+ const stamp=displayRevision;checking=true;
+ try{
+  const s=await api('state');if(stamp!==displayRevision||busy||s.actor.tenant!==tenantId)return;
+  const records=new Map(s.employees.map(e=>[e.id,e]));
+  for(const row of document.querySelectorAll('#employees article')){
+   const e=records.get(row.dataset.id);
+   if(e&&(row.dataset.state!==e.status||row.dataset.grant!==e.modelGrant))row.replaceWith(employeeRow(s,e));
+  }
+  $('#liveNotice').textContent='';
+ }catch{if(stamp===displayRevision)$('#liveNotice').textContent='状态更新失败，当前显示上次记录'}
+ finally{checking=false}
+},5000);
+$('#auth').onsubmit=e=>{e.preventDefault();const body=Object.fromEntries(new FormData(e.target));e.target.elements.password.value='';task(async()=>{token=(await api('login',body,true)).session;await refresh()})};
+$('#out').onclick=()=>task(async()=>{await api('logout',{},true);location.reload()});
+$('#change').onclick=()=>{$('#passwordPanel').hidden=false;$('#passwordForm input').focus()};
+$('#cancelPassword').onclick=()=>{$('#passwordForm').reset();$('#passwordPanel').hidden=true};
+$('#passwordForm').onsubmit=e=>{e.preventDefault();const body=Object.fromEntries(new FormData(e.target));task(async()=>{if(body.password!==$('#repeat').value)throw Error('MISMATCH');await api('changePassword',body,true);location.reload()})};
+$('#refresh').onclick=()=>task(refresh);
+for(const form of document.querySelectorAll('#workspace form'))form.onsubmit=e=>{e.preventDefault();task(async()=>{const fd=new FormData(form),body=Object.fromEntries(fd);if(form.id==='onboard'){
+  body.plugins=fd.getAll('plugins');
+  if(body.apiKey){body.expectedBaseUrl=form.elements.apiKey.dataset.route;form.elements.apiKey.value=''}
+  if(form.elements.modelName.dataset.authorized!=='true')throw Error('MODEL_DENIED');
+  if(fd.has('dshWorkspace')){
+
+    if(!confirm(`允许 ${body.modelName} 处理 ${body.name} 的负责人私聊上下文、档案、记忆、附件、文件和工具结果，并使用该员工的密钥进行记忆向量化及深度学习？`))return;
+    body.dshWorkspace=true;
+  }
+}for(const k of ['unitFen','budgetFen','inputRate','outputRate'])if(k in body)body[k]=Number(body[k]);if(form.id==='setBaseUrl'){$('#onboard [name=apiKey]').value='';if(!confirm('确认将新员工的推理地址设为 '+body.url+'？已有员工不变。'))return}const data=await api(form.id,body);form.reset();if(form.id==='createTenant'){tenantId=data.id;clearScope()}if(form.id!=='createMember'&&data.token){$('#issued').value=data.token;$('#keyTitle').textContent='成员会话凭证';$('dialog').showModal()}await refresh()})};$('#saved').onclick=()=>$('dialog').close();$('dialog').onclose=()=>$('#issued').value='';
+</script></html>
