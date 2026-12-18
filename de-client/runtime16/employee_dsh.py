@@ -85,8 +85,7 @@ def attach(host,model,boot):
                     provider['config']['customSkillDirs']=[str(folder)]
                 runtime=Runtime(home,work,patch,model.name)
                 stack.callback(runtime.close);sid=key
-                resumed=(home/'initialized').is_file()
-                if resumed:runtime.rpc('session/resume',dict(sessionId=sid))
+                resumed=runtime.resume_existing(home,sid)
             origin=mid;step=0;generation=bridge.generation
             assert server is not None
             original=text
@@ -110,7 +109,8 @@ def attach(host,model,boot):
                 if isinstance(proposal,dict) and proposal.get('name')=='bash' and 'arguments' in proposal:
                     answer=runtime.prompt(sid,'刚才只显示了工具描述，尚未执行。请通过原生工具完成用户原要求，核实结果并回复，不要输出 JSON。')
                     require(any(k=='tool/call' for _,k,_ in runtime.events),'TOOL_NOT_CALLED')
-            require(step and not server.fault,'MODEL_CHANNEL_ERROR')
+            if server.fault:raise ValueError(server.fault)
+            require(step,'MODEL_NO_REQUEST')
             bridge._active(generation);model.last=model.name;host.plugin_status='active'
             (host.folder/'dsh-state'/key/'initialized').touch()
             for i,(_,kind,d) in enumerate(runtime.events):

@@ -462,6 +462,14 @@ class NativeDirect(Direct):
         else:
             self.skip()
 
+    def work_state(self,mid,state,reply=None):
+        # Telemetry cannot suppress a user reply or retry a charged model call.
+        try:
+            self.peer.port.request('/runtime/de-work',encode(dict(origin=mid,state=state,reply=reply)),
+                {'Authorization':'Bearer '+self.peer._token,'X-Company-Id':self.peer.turn.binding['workspace']},timeout=3)
+        except Exception:
+            print('WORK_STATE_UNAVAILABLE',state,flush=True)
+
     def document_version(self,name):
         with self.db() as db:
             key=(self.room,self.owner,name)
@@ -1020,5 +1028,9 @@ if __name__=='__main__':
         with server(worker) as httpd:
             threading.Thread(target=worker.watch_expiry,daemon=True).start()
             threading.Thread(target=worker.pump,daemon=True).start()
-            httpd.serve_forever()
+            import signal
+            def stop(signum,frame):
+                threading.Thread(target=httpd.shutdown,daemon=True).start()
+            signal.signal(signal.SIGTERM,stop)
+            httpd.serve_forever(poll_interval=.2)
     finally: worker.close()

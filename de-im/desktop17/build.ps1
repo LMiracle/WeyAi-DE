@@ -1,6 +1,7 @@
+param([ValidateSet('desktop17','desktop17-auth')][string]$OutputName='desktop17')
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
-$out=[IO.Path]::GetFullPath("$PSScriptRoot\..\..\dist\desktop17")
+$out=[IO.Path]::GetFullPath("$PSScriptRoot\..\..\dist\$OutputName")
 $app="$out\DE-IM-CLIENT"
 $sdk="$HOME\.nuget\packages\microsoft.web.webview2\1.0.3179.45"
 $csc="$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"

@@ -5,6 +5,18 @@ from local_provider import qwen_stream
 
 def packet(delta):return b'data: '+json.dumps({'choices':[{'delta':delta}]}).encode()+b'\n'
 class Stream(unittest.TestCase):
+    def test_read_envelope(self):
+        from local_provider import clean_read_windows
+        def model(text,tool='read'):
+            msgs=[dict(role='assistant',tool_calls=[dict(id='t',function={'name':tool})]),dict(role='tool',tool_call_id='t',content=text)]
+            clean_read_windows(msgs);return msgs[-1]['content']
+        def wrap(lines,n):return f'<path>report.txt</path>\n<type>file</type>\n<content>\n{lines}\n\n(End of file - total {n} lines)\n</content>'
+        self.assertEqual(model(wrap('1: QA123456',1)),'QA123456')
+        self.assertEqual(model(wrap('1: 1: real\n2:   B\n3: ',3)),'1: real\n  B\n')
+        for text in (wrap('2: x',2),wrap('1: x\n3: y',2),wrap('1: x',2),'1: real',wrap('1: x',1).replace('End of file','Output capped')):
+            self.assertEqual(model(text),text)
+        self.assertEqual(model(wrap('1: A',1),'bash'),wrap('1: A',1))
+
     def test_tool_turn_budget(self):
         from local_provider import local_limit
         body={'tools':[{'type':'function'}], 'messages':[{'role':'user'}]}

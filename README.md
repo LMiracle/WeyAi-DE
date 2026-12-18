@@ -1,5 +1,9 @@
 # WeyAi-DE 数字员工平台
 
+> [v2.0 集中验收路线](deploy/enterprise20/ROADMAP.md) · [离线演练说明](deploy/enterprise20/OFFLINE.md) · 当前为内部候选，不是生产发布。
+
+> [Cumora 原客户端源码审查与最小改造路径](de-im/enterprise16/Cumora-client-review.md)（方案评审，尚未切换客户端）
+
 > 2026-12-16 技术方案修订：[DE-Client 与 WeyAi 3 的执行边界](de-client/architecture/runtime-v16.md)。v1.6 优先验证同源 DSH `sdk-preset` / `standard` 无界面运行包，再接 IM 和企业管控。当前 Python Worker 不是 DSH 验收版；旧试点与下文旧版本基线仅作历史记录。
 
 一个 DE-Client Agent 只代表本企业的一名数字员工。管理员用 DE-Server 配置并部署它；用户像和同事聊天一样在 DE-IM 发消息，员工根据上下文回复、使用获准工具、询问负责人或反馈结果。DE-Server 不转发日常对话。 **首期 DE-IM 选定自托管 Cumora；Zulip 仅保留为备选，不并行开发。**

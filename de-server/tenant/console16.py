@@ -187,4 +187,9 @@ if __name__ == '__main__':
             time.sleep(10)
     threading.Thread(target=leases,daemon=True).start()
     threading.Thread(target=reconcile,daemon=True).start()
-    server.serve_forever()
+    import signal
+    def stop(signum,frame):
+        threading.Thread(target=server.shutdown,daemon=True).start()
+    signal.signal(signal.SIGTERM,stop)
+    server.daemon_threads=False
+    with server:server.serve_forever(poll_interval=.2)

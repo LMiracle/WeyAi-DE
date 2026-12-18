@@ -1,0 +1,27 @@
+--- a/server/src/agents/runtime/server.ts
++++ b/server/src/agents/runtime/server.ts
+@@ -148,1 +148,24 @@
++// The existing runtime middleware verified this worker's current assignment.
++runtimeRouter.post('/de-work',withAgent(async(c,req,res)=>{
++  const {origin,state,reply}=req.body??{}
++  if(typeof origin!=='string'||!/^m-[\w-]{1,126}$/.test(origin)||!['running','completed','failed'].includes(state)||
++     (state==='running'?reply!==null:typeof reply!=='string'))return res.sendStatus(400)
++  const saved=await pool.query(`INSERT INTO de_work_state(tenant,room,employee,origin,state,reply)
++    SELECT a.tenant,a.direct,a.employee,m.id,$6,$7 FROM de16_agents a
++    JOIN de16_people o ON o.tenant=a.tenant AND o.member=a.owner AND o.active
++    JOIN participants p ON p.company_id=a.tenant AND p.id=a.employee AND p.departed_at IS NULL
++    JOIN conversation_members cm ON cm.company_id=a.tenant AND cm.conversation_id=a.direct AND cm.participant_id=o.uid
++    JOIN conversation_members agent ON agent.company_id=a.tenant AND agent.conversation_id=a.direct AND agent.participant_id=a.employee
++    JOIN messages m ON m.company_id=a.tenant AND m.conversation_id=a.direct AND m.author_id=o.uid
++    WHERE a.tenant=$1 AND a.employee=$2 AND a.computer=$3 AND p.computer_id=$3 AND p.runtime_assignment_id=$4
++    AND NOT a.retired AND m.id=$5 AND (m.delivery_recipient_id IS NULL OR m.delivery_recipient_id=p.id)
++    AND ($6='running' OR EXISTS(SELECT 1 FROM messages r WHERE r.company_id=a.tenant AND r.conversation_id=a.direct
++        AND r.id=$7 AND r.author_id=a.employee AND r.quoted_message_id=m.id AND r.kind='text'))
++    ON CONFLICT (tenant,room,origin) DO UPDATE SET state=excluded.state,reply=excluded.reply,updated_at=now()
++    WHERE de_work_state.employee=excluded.employee AND de_work_state.state='running' AND excluded.state<>'running'
++    RETURNING room`,[c.companyId,c.sub,c.computerId,c.assignmentId,origin,state,reply])
++  if(!saved.rowCount)return res.sendStatus(409)
++  req.app.emit('de-work',{tenant:c.companyId,employee:c.sub,room:saved.rows[0].room,origin,state})
++  res.json({ok:true})
++}))
+ runtimeRouter.get('/wake-stream', withAgent(async (c, _req, res) => {

@@ -10,6 +10,20 @@ class Flows(unittest.TestCase):
         self.exchange=self.enterContext(patch.object(s,'exchange',return_value=dict(org_id='22',user_id='17')))
         self.lookup=self.enterContext(patch.object(s,'lookup',return_value='ab'*16))
 
+    def test_remote_desktop_bound_to_initiator(self):
+        begin=self.b.start('desktop',relay=True)
+        nonce=begin['nonce'];state=parse_qs(urlsplit(begin['url']).query)['state'][0]
+        query=urlencode(dict(state=state,code='fixture'))
+        self.assertFalse(self.b.callback('/sso/desktop',query))
+        self.assertFalse(self.b.callback('/sso/desktop',query,nonce='wrong'))
+        self.assertFalse(self.b.callback('/sso/callback',query,nonce=nonce))
+        self.exchange.assert_not_called()
+        self.assertTrue(self.b.callback('/sso/desktop',query,nonce=nonce))
+        self.assertFalse(self.b.callback('/sso/desktop',query,nonce=nonce))
+        self.exchange.assert_called_once()
+        self.assertIn('session',self.b.poll(nonce))
+        with self.assertRaisesRegex(ValueError,'EXPIRED'):self.b.poll(nonce)
+
     def test_clients(self):
         for kind in ['desktop','web']:
             begin=self.b.start(kind);q=parse_qs(urlsplit(begin['url']).query);nonce=begin['nonce']

@@ -4,6 +4,10 @@ from resident_e2e import Trial,ROOT,sales_model
 from playwright.sync_api import sync_playwright
 sys.path.insert(0,str(ROOT/'de-server/tenant'))
 import im_sso17 as sso,member16 as web
+if os.environ.get('DE_IM_NATIVE_QA')=='1':
+    import runpy
+    runpy.run_path(str(ROOT/'qa/validation/im-client/bridge20.py'),run_name='__main__')
+    sys.exit(0)
 org,user=input().split()
 def call(payload):
     print(json.dumps(payload),flush=True);return json.loads(input())

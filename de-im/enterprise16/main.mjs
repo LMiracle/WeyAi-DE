@@ -108,6 +108,7 @@ async function sync(t,b){
     }
     await roster(q,t)
   })
+  revokeStale?.(t,b.members)
   return {ok:true,workspace:t,group:group(t)}
 }
 async function person(t,m){const p=await one('SELECT * FROM de16_people WHERE tenant=$1 AND member=$2 AND active',[t,id(m)]);need(p,403);return p}
@@ -149,6 +150,7 @@ async function retire(t,b){
       await q('UPDATE de16_agents SET retired=true,device=NULL WHERE tenant=$1 AND employee=$2',[t,k])
       await q('DELETE FROM de_group_seats WHERE company_id=$1 AND employee=$2',[t,k]);await roster(q,t)
     })
+    revokeStale?.(t,null,a.owner)
   }
   return {ok:true}
 }
@@ -221,10 +223,23 @@ app.disable('x-powered-by')
 app.use((req,res,next)=>{res.set({'Cache-Control':'no-store','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff'});next()})
 app.get('/',(_,res)=>res.sendFile('/app/index.html'))
 app.get('/health',async(_,res)=>{await query('SELECT 1');need(await redis.ping()==='PONG',503);res.json({ok:true})})
+await query(`CREATE TABLE IF NOT EXISTS de_work_state(tenant text NOT NULL,room text NOT NULL,
+  employee text NOT NULL,origin text NOT NULL,state text NOT NULL CHECK(state IN ('running','completed','failed')),
+  reply text,updated_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(tenant,room,origin))`)
 app.use('/runtime',runtimeRouter)
 let queue=Promise.resolve()
 await query(`ALTER TABLE de16_people ADD COLUMN IF NOT EXISTS weysub text, ADD COLUMN IF NOT EXISTS weyrev text;
   CREATE UNIQUE INDEX IF NOT EXISTS im_wey_subject ON de16_people(weysub)`)
+function serialize(work){
+  const result=queue.then(work)
+  queue=result.catch(()=>{})
+  return result
+}
+let revokeStale
+if(ssoKey?.trim().length>=32){
+  const {startMemberApi}=await import('./member-api.mjs')
+  revokeStale=await startMemberApi({runtime:app,ssoKey,query,one,human,group,serialize,need,readonly:fs.existsSync('/app/member-readonly')})
+}
 app.post(['/:op','/member/:op'],express.json({limit:'3mb',inflate:false}),async(req,res,next)=>{
   async function handle(){
     const b=req.body,op=req.params.op,token=req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1]
@@ -252,8 +267,7 @@ app.post(['/:op','/member/:op'],express.json({limit:'3mb',inflate:false}),async(
     return chat(op,await person(t,b.member),b)
   }
   // Single writer: accepted sync is a barrier for subsequent member calls.
-  const result=queue.then(handle);queue=result.catch(()=>{})
-  try{res.json(await result)}catch(e){next(e)}
+  try{res.json(await serialize(handle))}catch(e){next(e)}
 })
 app.use((e,req,res,next)=>{
   const status=e.http??(e.code==='23505'?409:e.status===413?413:e.status===400?400:503)

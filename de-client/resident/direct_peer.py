@@ -59,6 +59,10 @@ class Direct:
         self.cursor=seq
     def skip(self):
         rows=self.rows();self.advance(rows[-1]['sequence'] if rows else 0)
+    def work_state(self,mid,state,reply=None):
+        # Legacy transports do not implement the native progress channel.
+        pass
+
     def poll(self):
         now=time.monotonic()
         if now<self.next_poll:return
@@ -73,6 +77,7 @@ class Direct:
             with self.db() as db:claimed=db.execute('INSERT OR IGNORE INTO direct_inbox VALUES(?,?)',(self.room,mid)).rowcount
             if claimed:
                 h=self.host;epoch=h.generation;h._check(epoch)
+                self.work_state(mid,'running')
                 pairs=[];by_id={m['id']:m for m in rows[:i] if m['author_id']==self.owner}
                 for prev in rows[:i]:
                     user=by_id.get(prev.get('quoted_message_id'))
@@ -90,4 +95,5 @@ class Direct:
                 effect,=self.cli('reply',self.room,'--quote',mid,'--',answer)['sideEffects']
                 require(effect['authorId']==self.worker and effect['conversationId']==self.room and effect['quotedMessageId']==mid,'DM_SEND')
                 require(any(x['id']==effect['messageId'] and x['body']==answer and x['quoted_message_id']==mid and x['author_id']==self.worker for x in self.rows()),'DM_READBACK')
+                self.work_state(mid,'failed' if h.last_error else 'completed',effect['messageId'])
             self.advance(seq);return

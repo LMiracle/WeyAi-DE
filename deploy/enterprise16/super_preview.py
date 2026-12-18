@@ -11,7 +11,7 @@ if not vault.exists():
     vault.parent.mkdir(parents=True,exist_ok=True)
     with vault.open('x') as f:json.dump({k:secrets.token_hex(32) for k in ('DE_INTERNAL_TOKEN','DE_BOOTSTRAP_TOKEN')},f)
 credentials=json.loads(vault.read_bytes())
-images={'worker':'weyai-de16-worker:route17','server':'weyai-de16-server:im17','im':'weyai-de16-im:im17'}
+images={'worker':'weyai-de16-worker:resume17','server':'weyai-de16-server:im17','im':'weyai-de16-im:im17'}
 ids={k:sp.check_output(['docker','image','inspect','-f','{{.Id}}',v],text=True).strip() for k,v in images.items()}
 services: dict[str,dict]={name:dict(image=ids[role]) for name,role in [('worker1','worker'),('worker2','worker'),('server','server'),('member','server'),('im','im')]}
 overlay: dict=dict(services=services)

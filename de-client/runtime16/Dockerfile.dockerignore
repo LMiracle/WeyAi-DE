@@ -8,6 +8,7 @@
 !de-client/resident/model_bridge.py
 !de-client/resident/employee_identity.py
 !de-client/resident/group_turn.py
+!de-client/resident/direct_peer.py
 !de-client/group/addressing.mjs
 !de-client/group/frozen-routing.mjs
 !de-client/group/resident-route.mjs

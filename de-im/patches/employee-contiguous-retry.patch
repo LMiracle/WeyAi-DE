@@ -1,0 +1,16 @@
+--- a/server/src/api/router.ts
++++ b/server/src/api/router.ts
+@@ -4405,3 +4405,4 @@
+-    // Retrying a message, or sending it twice at the same time, can leave a
+-    // sequence gap. Gaps are safe because sequence is ordering-only.
++    // DE workers require contiguous cursors. Keep pre-existing permission
++    // checks and undo only the attempted allocation on a duplicate write.
++    if (clientId) await client.query('SAVEPOINT de_allocate_message')
+     const seqResult = await client.query<{ seq: number }>(
+@@ -4438,3 +4439,6 @@
+     if (!persisted) throw new Error('message insert returned no row')
+     insertedNew = Boolean(inserted.rows[0])
++    if (!insertedNew && clientId) {
++      await client.query('ROLLBACK TO SAVEPOINT de_allocate_message')
++    }
+     if (insertedNew) {

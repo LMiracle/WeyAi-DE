@@ -1,0 +1,19 @@
+--- a/server/src/api/router.ts
++++ b/server/src/api/router.ts
+@@ -3655,7 +3655,16 @@
+       [id, title, topic, JSON.stringify(members), tenant, projectId],
+     )
+     await client.query(
+       `INSERT INTO conversation_counters (conversation_id, next_sequence) VALUES ($1, 1)`,
+       [id],
+     )
++    // Only the private, policy-checked DE caller supplies this flag.
++    if (req.body?.deHumanGroup === true) {
++      const registered = await client.query(
++        `INSERT INTO de_human_groups(tenant,room,creator)
++         SELECT tenant,$2,member FROM de16_people WHERE tenant=$1 AND uid=$3 AND active`,
++        [tenant,id,me],
++      )
++      if (registered.rowCount !== 1) throw new HttpError(403, 'invalid group creator')
++    }
+     await client.query('COMMIT')

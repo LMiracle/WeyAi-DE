@@ -13,19 +13,20 @@ class Smoke : Client {
         Application.Run(form);return Environment.ExitCode;
     }
     protected override string Choose(string name){Console.WriteLine("picker: "+name); saves++;return file;}
-    protected override void OpenAuthorization(){opens++;}
+    readonly string full=Policy.Authorize+"?client_id=weyai-im-desktop&redirect_uri=http%3A%2F%2F127.0.0.1%3A18672%2Fsso%2Fdesktop&state="+new string('a',43)+"&scope_hint=organization&code_challenge="+new string('b',43)+"&code_challenge_method=S256&device_name=DE-IM+desktop";
+    protected override void OpenAuthorization(string target){if(target==full)opens++;}
     protected override void Ready(CoreWebView2 c, CoreWebView2Environment env){
         Console.WriteLine("WebView2 "+env.BrowserVersionString);
         c.NavigationStarting+=(s,e)=>{if(e.Cancel) blocked++;};
-        c.NewWindowRequested+=(s,e)=>{Console.WriteLine("popup handled="+e.Handled+" gesture="+e.IsUserInitiated);if(e.Handled && e.Uri!=Policy.Authorize)denied++;};
+        c.NewWindowRequested+=(s,e)=>{Console.WriteLine("popup handled="+e.Handled+" gesture="+e.IsUserInitiated);if(e.Handled && e.Uri!=full)denied++;};
         c.WebResourceRequested+=(s,e)=>{
             if(e.Request.Uri==Policy.Entry) e.Response=env.CreateWebResourceResponse(new MemoryStream(System.Text.Encoding.UTF8.GetBytes("<!doctype html><body>fixture")),200,"OK","Content-Type: text/html");
         };
         c.NavigationCompleted+=async (s,e)=> {
             if(!e.IsSuccess || c.Source!=Policy.Entry) return;
             Console.WriteLine(c.Source+" fixture HTTP "+e.HttpStatusCode);
-            foreach(string url in new[]{Policy.Authorize,"https://example.invalid/"}){
-                await c.CallDevToolsProtocolMethodAsync("Runtime.evaluate","{\"userGesture\":true,\"expression\":\"var a=document.createElement('a');a.target='_blank';a.href='"+url+"';document.body.append(a);a.click()\"}");
+            foreach(string url in new[]{full,"https://example.invalid/"}){
+                await c.CallDevToolsProtocolMethodAsync("Runtime.evaluate","{\"userGesture\":true,\"expression\":\"(async()=>{await new Promise(r=>setTimeout(r,100));var a=document.createElement('a');a.target='_blank';a.href='"+url+"';document.body.append(a);a.click()})()\"}");
                 await Task.Delay(300);
             }
             await c.ExecuteScriptAsync("var b=document.createElement('a');b.download='probe.txt';b.href=URL.createObjectURL(new Blob(['desktop17']));document.body.append(b);b.click()");

@@ -2,6 +2,7 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f2f5f8;color:#142b40;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;overflow-wrap:anywhere}header{background:#132c40;color:white;padding:16px 5%;display:flex;align-items:center;gap:12px;flex-wrap:wrap}header strong{font-size:20px;margin-right:auto}main{max-width:1100px;margin:auto;padding:20px}section,dialog{border:1px solid #d7e0e6;padding:22px;background:white;border-radius:14px;margin-bottom:18px}h1{font-size:25px}h2{font-size:18px;margin:0 0 16px}form,article,.line{display:flex;flex-wrap:wrap;gap:12px;align-items:end}article,.line{align-items:center;border-top:1px solid #e4e9ed;padding:14px 0;margin-top:12px}b{margin-right:auto}label{display:grid;gap:4px;flex:1 1 160px;min-width:0}input,select,button,textarea{font:inherit;min-height:44px;padding:8px 12px;border:1px solid #adbfcb;border-radius:8px;min-width:0;max-width:100%;background:white;color:inherit}button{cursor:pointer;color:#155c59;font-weight:600}form button{background:#08645e;color:white;border:none}button:hover{box-shadow:0 0 0 2px #71b9b0}button:disabled{opacity:.55;cursor:wait}small{color:#496277;font-size:14px}em{background:#e1f4ed;color:#126048;padding:4px 10px;border-radius:6px;font-style:normal}.danger,#error{color:#a12b26}details{width:100%}summary{cursor:pointer;padding:8px 0}dialog{margin:auto;width:min(490px,90%)}dialog input{width:100%;margin-bottom:14px}dialog::backdrop{background:#10273880}#login{max-width:480px;margin:12vh auto}#error{position:sticky;top:0;background:#fff1ed;z-index:2}#error:not(:empty){padding:14px}output{color:#185c54} [hidden]{display:none!important}
 #onboard fieldset{width:100%;min-width:0;border:1px solid #adbfcb;border-radius:8px}#onboard fieldset label{display:flex;align-items:center;gap:8px;min-height:44px}#pluginBox label{display:inline-flex;margin-right:16px}#onboard input[type=checkbox]{min-height:20px;width:20px;flex-shrink:0;accent-color:#08645e}
+#weyDialog{padding:24px;border:0;border-radius:14px;color:inherit}#weyDialog h2{margin:0}#weyForm label{display:block;width:100%}#weyForm{display:block}#weyError{color:#a12b26}#weyDialog footer{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}#weyCancel{margin-left:auto}
 </style><header><strong>WeyAi　/　数字员工管理</strong><small id="liveNotice" role="status"></small><span id="identity"></span><button hidden id="refresh">刷新状态</button><button hidden id="change">修改密码</button><button hidden id="out">退出</button></header><main><div role="alert" id="error"></div>
 <section id="login"><h1>超级管理员登录</h1><form id="auth" method="post"><label>账号<input name="username" autocomplete="username" required maxlength="64"></label><label>密码<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label><button>登录</button></form></section>
 <section id="passwordPanel" hidden><h2>修改登录密码</h2><form id="passwordForm" method="post"><label>当前密码<input name="current" type="password" autocomplete="current-password" required></label><label>新密码（至少 12 位）<input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="256"></label><label>确认新密码<input id="repeat" type="password" autocomplete="new-password" required></label><button type="submit">保存并重新登录</button><button id="cancelPassword" type="button">取消</button></form></section>
@@ -22,6 +23,18 @@
 <small>品牌、账号、旧数据导入与插件仓库属于桌面或平台功能，不按员工配置。</small></details>
 <fieldset id="pluginBox" hidden><legend>员工插件</legend></fieldset><details><summary>工作档案与记忆</summary><label>岗位说明<textarea name="agent" maxlength="1000"></textarea></label><label>人格<textarea name="soul" maxlength="1000"></textarea></label><label>记忆<textarea name="memory" maxlength="1000"></textarea></label><label>规则<textarea name="rules" maxlength="1000"></textarea></label></details><button>确认入职</button><small>请先添加负责人。每名员工独占一个运行实例。</small></form><div id="employees"></div></section></div></div></main>
 <dialog><h2 id="keyTitle"></h2><p>凭证仅显示一次，请保存并安全转交。</p><input id="issued" aria-label="新凭证" readonly><button id="saved">已保存</button></dialog>
+<dialog id="weyDialog" aria-labelledby="weyTitle">
+<h2 id="weyTitle">绑定 WeyAi</h2><p id="weyMember"></p>
+<form id="weyForm" method="dialog">
+<div id="weyFields">
+<label>WeyToken 企业 ID<input id="weyOrg" required maxlength="80" autocomplete="off"></label>
+<label>WeyToken 用户 ID<input id="weyUser" required maxlength="80" autocomplete="off"></label>
+<small>绑定后，该账号可访问此成员的企业会话。请核对两个 ID，不要填写 APIKey。</small></div>
+<p id="weyWarning" hidden>解除绑定后，该账号将无法继续访问此成员的会话。确定解除吗？</p>
+<p id="weyError" role="alert"></p><footer>
+<button id="weyRemove" type="button" class="danger">解除绑定</button>
+<button id="weyCancel" type="button">取消</button><button id="weySave" type="submit">确认绑定</button>
+</footer></form></dialog>
 <script>
 const $=s=>document.querySelector(s), statusName={running:'运行中',paused:'已暂停',pending:'待核查',retired:'已离职'};
 let token='',busy=false,displayRevision=0,checking=false;
@@ -29,7 +42,35 @@ let tenantId='';
 const baseTools=new Set(['tool-fs','tool-fs-search','tool-todo','memory']);
 const optional=id=>!baseTools.has(id);
 const globalOps=new Set(['setBaseUrl','createTenant','deleteTenant','sync']);
+function openWey(item){
+  const dialog=$('#weyDialog'),scope=tenantId,org=$('#weyOrg'),user=$('#weyUser'),err=$('#weyError');
+  let removing=false,saving=false;
+  $('#weyMember').textContent=$('#tenantPicker').selectedOptions[0].textContent+' · '+item.name;
+  org.value=item.weyOrg||'';user.value=item.weyUser||'';err.textContent='';
+  function mode(){
+    $('#weyTitle').textContent=removing?'解除 WeyAi 绑定':item.weyUser?'修改 WeyAi 绑定':'绑定 WeyAi';
+    $('#weyWarning').hidden=!removing;$('#weyRemove').hidden=removing||!item.weyUser;
+    $('#weyFields').hidden=org.disabled=user.disabled=removing;
+    $('#weySave').textContent=removing?'确认解除':'确认绑定';
+  }
+  mode();$('#weyRemove').onclick=()=>{removing=true;err.textContent='';mode();$('#weyCancel').focus()};
+  $('#weyCancel').onclick=()=>dialog.close();dialog.oncancel=e=>{if(saving)e.preventDefault()};
+  $('#weyForm').onsubmit=e=>{
+    e.preventDefault();if(saving||busy)return;
+    if(scope!==tenantId){dialog.close();return}
+    const orgId=removing?'':org.value.trim(),userId=removing?'':user.value.trim();
+    if(!removing&&![orgId,userId].every(x=>/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(x))){err.textContent='请填写有效的企业 ID 和用户 ID';return}
+    task(async()=>{
+      saving=true;err.textContent='';
+      try{await api('bindWey',{id:item.id,orgId,userId})}
+      catch(ex){err.textContent=({ACCOUNT_BOUND:'该账号已绑定其他成员',ORG_CONFLICT:'企业绑定冲突，请核对企业 ID',NOT_FOUND:'成员不存在，请刷新后重试',FORBIDDEN:'没有绑定权限'})[ex.message]||'无法确认绑定结果，请关闭弹窗并刷新状态';return}
+      finally{saving=false}
+      dialog.close();await refresh()
+    })
+  };dialog.showModal()
+}
 function clearScope(){
+  $('#weyDialog').close();
   $('#enterprise').hidden=true;
   for(const f of document.querySelectorAll('#enterprise form'))f.reset();
   for(const id of ['members','employees','departments','pluginBox'])$('#'+id).replaceChildren();
@@ -71,11 +112,7 @@ async function refresh(){
  $('#enterprise').hidden=false;$('#title').textContent=current.name;
 
 for(const id of ['members','employees'])$('#'+id).replaceChildren();
-for(const item of s.members){const row=node($('#members'),'div','');row.className='line';node(row,'b',item.name);node(row,'small',item.active?'已启用':'已停用');const dep=node(row,'select','');dep.setAttribute('aria-label',item.name+'的部门');select(dep,s.departments);dep.value=item.department;action(row,item.weyUser?`WeyAi · ${item.weyOrg} / ${item.weyUser}`:'绑定 WeyAi',async()=>{
-  const orgId=prompt('WeyToken 企业 ID（清空可解除绑定）',item.weyOrg||'');if(orgId===null)return;
-  const userId=orgId?prompt('WeyToken 用户 ID',item.weyUser||''):'';if(userId===null)return;
-  if(confirm(`${item.name}：${orgId?'允许此账号访问该成员的会话：'+orgId+' / '+userId:'解除授权并注销当前会话'}？`))await change('bindWey',{id:item.id,orgId,userId})
-});action(row,'调岗',()=>change('moveMember',{id:item.id,department:dep.value}));action(row,item.active?'停用':'启用',()=>{if(!item.active||confirm('停用 '+item.name+' 并暂停关联员工？'))return change('setMember',{id:item.id,active:!item.active})},item.active)}
+for(const item of s.members){const row=node($('#members'),'div','');row.className='line';node(row,'b',item.name);node(row,'small',item.active?'已启用':'已停用');const dep=node(row,'select','');dep.setAttribute('aria-label',item.name+'的部门');select(dep,s.departments);dep.value=item.department;action(row,item.weyUser?`WeyAi · ${item.weyOrg} / ${item.weyUser}`:'绑定 WeyAi',()=>openWey(item));action(row,'调岗',()=>change('moveMember',{id:item.id,department:dep.value}));action(row,item.active?'停用':'启用',()=>{if(!item.active||confirm('停用 '+item.name+' 并暂停关联员工？'))return change('setMember',{id:item.id,active:!item.active})},item.active)}
 
 const box=$('#pluginBox');box.replaceChildren();node(box,'legend','可选插件');const plugins=Object.entries(s.pluginCatalog||{}).filter(([id])=>optional(id));for(const [id,title] of plugins){const label=node(box,'label',title);const input=document.createElement('input');input.type='checkbox';input.name='plugins';input.value=id;input.onchange=()=>{if(input.checked)for(const x of box.querySelectorAll('input'))if(x!==input)x.checked=false};label.prepend(input)}const model=$('[name=modelName]');
 const consent=$('[name=dshWorkspace]'),panel=$('#workspaceBox');

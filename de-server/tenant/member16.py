@@ -29,7 +29,7 @@ class Member(BaseHTTPRequestHandler):
         if self.path not in ('/','/health'):return self.send_error(404)
         self.forward(None,{})
     def do_POST(self):
-        if self.path not in ('/sso/start','/sso/poll','/sso/logout','/member/me','/member/history','/member/send','/member/download'):
+        if self.path not in ('/sso/start','/sso/complete','/sso/poll','/sso/logout','/member/me','/member/history','/member/send','/member/download'):
             return self.send_error(404)
         if self.headers.get_content_type()!='application/json' or 'Transfer-Encoding' in self.headers:return self.send_error(400)
         size=self.headers.get('Content-Length','')
@@ -38,11 +38,23 @@ class Member(BaseHTTPRequestHandler):
         try:
             if self.path.startswith('/sso/'):
                 if not os.getenv('DE_IM_SIGNING_KEY'):return self.result(503,dict(error='SSO_DISABLED'))
-                if self.headers.get('Origin',ORIGIN)!=ORIGIN:return self.result(403,dict(error='ORIGIN'))
+                if not self.sso_origin_allowed():return self.result(403,dict(error='ORIGIN'))
                 if self.path=='/sso/logout':
                     broker.authorize(auth,'logout');return self.result(200,dict(ok=True))
                 data=json.loads(raw)
-                if self.path=='/sso/start':return self.result(200,broker.start(data['client']))
+                if self.path=='/sso/complete':
+                    if not isinstance(data,dict) or set(data)!={'nonce','query'} or not isinstance(data['query'],str) or len(data['query'])>4096 or not isinstance(data['nonce'],str):
+                        return self.result(400,dict(error='INVALID_REQUEST'))
+                    if not broker.callback('/sso/desktop',data['query'],nonce=data['nonce']):
+                        return self.result(400,dict(error='DENIED'))
+                    return self.result(200,dict(ok=True))
+                if self.path=='/sso/start':
+                    if os.getenv('DE_IM_CALLBACK_MODE')=='unregistered':
+                        return self.result(409,dict(error='当前候选环境未启用授权回调，原试用环境不受影响。'))
+                    relay=data.get('delivery')=='loopback'
+                    if os.getenv('DE_IM_CALLBACK_MODE')=='remote' and data['client']=='desktop' and not relay:
+                        return self.result(409,dict(error='LOOPBACK_REQUIRED'))
+                    return self.result(200,broker.start(data['client'],relay=relay))
                 return self.result(200,broker.poll(data['nonce']))
             if os.getenv('DE_IM_SIGNING_KEY'):auth=broker.authorize(auth,self.path.split('/')[-1])
         except (ValueError,KeyError,TypeError) as e:
@@ -62,4 +74,18 @@ class Member(BaseHTTPRequestHandler):
                 self.send_header('Content-Length',str(len(raw)));self.end_headers();self.wfile.write(raw)
         except OSError:self.send_error(502)
 
-if __name__=='__main__':ThreadingHTTPServer(('0.0.0.0',8080),Member).serve_forever()
+    def sso_origin_allowed(self):
+        return self.headers.get('Origin',ORIGIN)==ORIGIN
+
+def handler(origin):
+    if not origin:return Member
+    from member_native import native_handler
+    return native_handler(Member,broker,origin)
+
+if __name__=='__main__':
+    import signal,threading
+    with ThreadingHTTPServer(('0.0.0.0',8080),handler(os.getenv('DE_IM_NATIVE_ORIGIN'))) as httpd:
+        def stop(signum,frame):
+            threading.Thread(target=httpd.shutdown,daemon=True).start()
+        signal.signal(signal.SIGTERM,stop)
+        httpd.serve_forever(poll_interval=.2)

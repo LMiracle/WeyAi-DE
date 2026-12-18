@@ -87,6 +87,17 @@ class Runtime:
                 if kind in ('turn/end','assistant/message','agent/inbox/spliced') or kind.startswith(('tool/','tool-call/')):
                     if len(self.events)>=512:raise ValueError('SDK_EVENTS')
                     self.events.append((msg['params']['sessionId'],kind,e.get('data',{})))
+    def resume_existing(self,home,sid):
+        # A failed first request leaves a journal without a success marker.
+        if not re.fullmatch(r'de-[0-9a-f]{24}',sid):raise ValueError('DSH_STATE')
+        journals=list((home/'sessions').glob('*/'+sid+'/session.v4.jsonl.zstd'))
+        if len(journals)>1 or any(p.resolve()!=p or not p.is_file() for p in journals):
+            raise ValueError('DSH_STATE')
+        if not journals and not (home/'initialized').is_file():return False
+        try:self.rpc('session/resume',dict(sessionId=sid))
+        except RuntimeError as exc:raise ValueError('SDK_RESUME_FAILED') from exc
+        return True
+
     def prompt(self,sid,text):
         self.events.clear()
         mid=self.rpc('session/prompt',dict(sessionId=sid,contentBlocks=[dict(type='text',text=text)]))['messageId']

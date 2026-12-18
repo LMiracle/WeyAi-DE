@@ -1,6 +1,7 @@
+param([ValidateSet('desktop17','desktop17-auth')][string]$OutputName='desktop17')
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
-$out=[IO.Path]::GetFullPath("$PSScriptRoot\..\..\dist\desktop17")
+$out=[IO.Path]::GetFullPath("$PSScriptRoot\..\..\dist\$OutputName")
 $env:TEMP=$env:TMP=$out
 $test="$out\test\app"
 New-Item -ItemType Directory -Path $test -Force | Out-Null

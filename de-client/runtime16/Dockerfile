@@ -1,3 +1,4 @@
+FROM weyai-de-lab-r1-release-server:local AS trust
 FROM weyai-de16-worker:dev AS unpack
 USER 0
 COPY dist/dsh16/runtime.tar.gz /runtime.tar.gz
@@ -21,12 +22,14 @@ USER 10001:10001
 RUN ["/opt/dsh/node/bin/node","--input-type=module","-e","import {execFileSync} from 'node:child_process'; import {resolveRgPath} from '/opt/dsh/packages/util/ripgrep/lib/index.js'; execFileSync(await resolveRgPath(),['--no-config','-F','linux-x64','/opt/dsh/runtime.json']);"]
 COPY de-client/enterprise16/worker16.py /app/de-client/enterprise16/
 COPY de-client/resident/model_bridge.py de-client/resident/employee_identity.py /app/de-client/resident/
-COPY de-client/resident/group_turn.py de-client/resident/turn_host.py /app/de-client/resident/
+COPY de-client/resident/group_turn.py de-client/resident/turn_host.py de-client/resident/direct_peer.py /app/de-client/resident/
 COPY de-client/resident/resident_capability.py /app/de-client/resident/
 COPY de-client/group/addressing.mjs de-client/group/frozen-routing.mjs de-client/group/resident-route.mjs /app/de-client/group/
 COPY de-server/tenant/grant16.mjs /app/
 COPY de-server/tenant/signed_skill16.py de-server/tenant/skill16.mjs /app/runtime16/
 ENV PYTHONPATH=/app/runtime16:/opt/sheet
+COPY --from=trust /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem /usr/lib/ssl/cert.pem
+RUN ["/usr/bin/python3","-IB","-c","import ssl; c=ssl.create_default_context(); assert c.check_hostname and c.verify_mode==ssl.CERT_REQUIRED and c.cert_store_stats()['x509_ca']>0"]
 FROM base AS probe
 HEALTHCHECK NONE
 ENTRYPOINT ["/usr/bin/python3","-B","/app/runtime16/probe_runtime16.py"]

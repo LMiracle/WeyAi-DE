@@ -2,8 +2,26 @@
 from contextlib import contextmanager
 from http.client import HTTPConnection,HTTPSConnection
 from http.server import BaseHTTPRequestHandler,HTTPServer
-import json,threading
+import json,threading,ssl
 from urllib.parse import urlsplit
+
+def clean_read_windows(messages):
+    """Only the model-facing copy of complete DSH read results, never file bytes."""
+    import re
+    reads=set()
+    for msg in messages:
+        if msg.get('role')=='assistant':
+            reads={c['id'] for c in msg.get('tool_calls') or [] if c.get('id') and c.get('function',{}).get('name')=='read'}
+            continue
+        if msg.get('role')!='tool' or msg.get('tool_call_id') not in reads:continue
+        text=msg.get('content')
+        if not isinstance(text,str):continue
+        match=re.fullmatch(r'<path>[^\r\n]+</path>\n<type>file</type>\n<content>\n(.*)\n\n\(End of file - total ([1-9][0-9]{0,6}) lines\)\n</content>',text,re.S)
+        if not match:continue
+        lines=match[1].split('\n')
+        if len(lines)==int(match[2]) and all(line.startswith(f'{i}: ') for i,line in enumerate(lines,1)):
+            msg['content']='\n'.join(line.partition(': ')[2] for line in lines)
+
 
 def local_limit(model,body):
     if model!='qwen3:4b' or not body.get('tools'):
@@ -53,6 +71,7 @@ def local_provider(endpoint,model,reserve,receipt,*,remote=None):
                         at=max(i for i,m in enumerate(messages) if m.get('role')=='user')
                         messages.insert(at,dict(role='user',content=notice))
                 if remote is None:
+                    if model=='qwen3:4b':clean_read_windows(body['messages'])
                     limit=local_limit(model,body)
                     body.update(temperature=0,max_tokens=limit,reasoning_effort='none')
                 else:
@@ -71,6 +90,9 @@ def local_provider(endpoint,model,reserve,receipt,*,remote=None):
                         usage=json.loads(line[6:]).get('usage')
                         if usage:receipt(mid,usage['prompt_tokens'],usage['completion_tokens'])
                     self.wfile.write(line)
+            except ssl.SSLCertVerificationError:
+                self.server.fault='MODEL_TLS_CERTIFICATE_FAILED'
+                if not sent:self.send_error(503)
             except Exception as exc:
                 self.server.fault=str(exc) if isinstance(exc,ValueError) and str(exc).replace('_','').isalnum() else 'PROVIDER_ERROR'
                 if not sent:self.send_error(503)

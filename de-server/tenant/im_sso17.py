@@ -39,7 +39,8 @@ class Broker:
         self.flows={k:v for k,v in self.flows.items() if v['end']>now}
         self.sessions={k:v for k,v in self.sessions.items() if v[0]>now}
 
-    def start(self,client):
+    def start(self,client,*,relay=False):
+        if relay and client!='desktop':raise ValueError('INVALID_CLIENT')
         if client not in ('web','desktop'):raise ValueError('INVALID_CLIENT')
         verifier=secrets.token_urlsafe(48);state=secrets.token_urlsafe(32);nonce=secrets.token_urlsafe(32)
         challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
@@ -48,16 +49,19 @@ class Broker:
         with self.lock:
             self.prune()
             if len(self.flows)>=256:raise ValueError('BUSY')
-            self.flows[nonce]=dict(state=state,end=time.monotonic()+300,payload=dict(payload,code_verifier=verifier))
+            self.flows[nonce]=dict(state=state,relay=relay,end=time.monotonic()+300,payload=dict(payload,code_verifier=verifier))
         return dict(url=url,nonce=nonce)
 
-    def callback(self,path,query):
+    def callback(self,path,query,*,nonce=None):
         pairs=parse_qsl(query,keep_blank_values=True,max_num_fields=8);params=dict(pairs)
         if len(pairs)!=len(params) or not params.get('state'):return False
         with self.lock:
             self.prune()
             flow=next((v for v in self.flows.values() if v['state']==params['state']),None)
             if not flow or urlsplit(flow['payload']['redirect_uri']).path!=path:return False
+            if flow['relay']:
+                if not isinstance(nonce,str) or self.flows.get(nonce) is not flow:return False
+            elif nonce is not None:return False
             flow['state']=None
         try:
             if 'error' in params or not params.get('code'):raise ValueError('DENIED')

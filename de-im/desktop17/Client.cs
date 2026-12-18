@@ -35,8 +35,9 @@ public class Client : Form {
                 core.NewWindowRequested+=(s,e)=> {
                     e.Handled=true;
                     if(Policy.Local(core.Source) && Policy.Auth(e.Uri,e.IsUserInitiated)) {
+                        string target=e.Uri;
                         BeginInvoke(new Action(()=> {
-                            try { OpenAuthorization(); }
+                            try { OpenAuthorization(target); }
                             catch(Exception) { MessageBox.Show(this,"无法打开默认浏览器。"); }
                         }));
                     }
@@ -62,8 +63,8 @@ public class Client : Form {
         };
     }
     protected virtual void Ready(CoreWebView2 core,CoreWebView2Environment env) {}
-    protected virtual void OpenAuthorization() {
-        Process.Start(new ProcessStartInfo(Policy.Authorize){UseShellExecute=true});
+    protected virtual void OpenAuthorization(string target) {
+        Process.Start(new ProcessStartInfo(target){UseShellExecute=true});
     }
     protected virtual string Choose(string name) {
         using(var dlg=new SaveFileDialog {Title="另存附件（不自动打开）",FileName=name,OverwritePrompt=true,RestoreDirectory=true,AddExtension=false})
