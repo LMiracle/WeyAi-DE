@@ -38,6 +38,20 @@ def crypto(op, **args):
         raise ValueError('KEY_UNAVAILABLE') from None
 
 
+def recipient(node):
+    from pathlib import Path
+    try:
+        if not re.fullmatch('[a-f0-9]{32}',node):raise ValueError()
+        root=Path(os.environ['DE_NODE_PUBLIC_KEYS'])
+        if not root.is_absolute():raise ValueError()
+        path=root/(node+'.pub')
+        if path.is_symlink() or not path.is_file() or path.stat().st_size>66:raise ValueError()
+        value=path.read_text(encoding='ascii').strip()
+        if not re.fullmatch('[0-9a-f]{64}',value) or int(value,16)==0:raise ValueError()
+        return value
+    except (ValueError,OSError,KeyError):raise ValueError('NODE_KEY_UNAVAILABLE') from None
+
+
 class Provider:
     def __init__(self, fleet):
         self.fleet = fleet
@@ -79,6 +93,7 @@ class Provider:
             with self.fleet.transaction() as db:
                 busy = {r[0] for r in db.execute("SELECT url FROM slots WHERE status!='retired'")}
                 slot = next((s for s in self.fleet.slots if s in eligible and s not in busy), None)
+                if profile.get('nodeId'):slot='node:'+profile['nodeId']+':'+profile['requestId']
                 if not slot:raise ValueError('NO_CAPACITY')
                 db.execute('INSERT INTO employee_grants16 VALUES(?,?,?,?)', (employee,tenant,packet,fingerprint))
                 db.execute('INSERT INTO slots(id,tenant,owner,url,profile,status) VALUES(?,?,?,?,?,?)',
@@ -102,3 +117,19 @@ class Provider:
             return packet
         except sqlite3.Error:
             raise ValueError('STORAGE_ERROR') from None
+    def match_key(self,tenant,employee,route,key):
+        if not isinstance(key,str):return False
+        _,fp=crypto('employee',scope=[tenant,employee,'gpt-6.2-sol',route],apiKey=key)
+        with self.fleet.transaction() as db:
+            return bool(db.execute('SELECT 1 FROM employee_grants16 WHERE tenant=? AND employee=? AND fingerprint=?',(tenant,employee,fp)).fetchone())
+
+    def node_grant(self,tenant,employee,profile,packet):
+        target=recipient(profile['nodeId'])
+        if target!=profile['nodeRecipient']:raise ValueError('NODE_KEY_DRIFT')
+        args=dict(scope=[tenant,employee,'gpt-6.2-sol',profile['weyEndpoint']],packet=packet,target=target)
+        try:
+            p=subprocess.run([*COMMAND,'rewrap'],input=json.dumps(args).encode(),stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=6,check=True)
+            result=json.loads(p.stdout)
+            if set(result)!={'iv','data','tag','ephemeral'}:raise ValueError()
+            return result
+        except (ValueError,OSError,subprocess.SubprocessError):raise ValueError('NODE_KEY_UNAVAILABLE') from None

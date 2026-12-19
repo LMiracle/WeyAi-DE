@@ -78,7 +78,7 @@ class ModelBridge:
             require(not self.closed,'REVOKED')
             self.generation += 1
             self.expires = self.deadline = 0
-            require(type(expires) in (int,float) and math.isfinite(expires) and expires>time.time(),'EXPIRED')
+            require(type(expires) in (int,float) and expires>time.time(),'EXPIRED')
             self.expires = expires
             self.deadline = time.monotonic()+expires-time.time()
 

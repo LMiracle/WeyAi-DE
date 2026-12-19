@@ -21,7 +21,9 @@ class Flows(unittest.TestCase):
         self.assertTrue(self.b.callback('/sso/desktop',query,nonce=nonce))
         self.assertFalse(self.b.callback('/sso/desktop',query,nonce=nonce))
         self.exchange.assert_called_once()
-        self.assertIn('session',self.b.poll(nonce))
+        result=self.b.poll(nonce)
+        self.assertIn('session',result)
+        self.assertEqual(result['memberBinding'],hashlib.sha256(b'wey:22:17').hexdigest())
         with self.assertRaisesRegex(ValueError,'EXPIRED'):self.b.poll(nonce)
 
     def test_clients(self):

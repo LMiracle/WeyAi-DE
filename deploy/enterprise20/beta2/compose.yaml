@@ -1,0 +1,67 @@
+services:
+  im:
+    image: sha256:ce97cf7c3a0242f23dbc02adb469f1d03b6d8c6ddc18d343c638e840a35b4ea3
+    restart: unless-stopped
+    pull_policy: never
+    environment:
+      DE_INTERNAL_TOKEN: ${DE_INTERNAL_TOKEN:?required}
+      DE_IM_SIGNING_KEY: ${DE_IM_SIGNING_KEY:?required}
+    volumes: ["im:/state"]
+    stop_grace_period: 30s
+  member:
+    environment:
+      DE_IM_SIGNING_KEY: ${DE_IM_SIGNING_KEY:?required}
+      DE_IM_NATIVE_ORIGIN: http://127.0.0.1:${DE_MEMBER_PORT:?required}
+      DE_IM_CALLBACK_MODE: unregistered
+    image: sha256:eadb5ffcb8335a5b0cbe35d6c2135d6e4c01e6ad107a66b77c3e6dce8a2ebac0
+    restart: unless-stopped
+    entrypoint: ["python3", "-B", "/enterprise/member16.py"]
+    pull_policy: never
+    ports: ["127.0.0.1:${DE_MEMBER_PORT:-18662}:8080"]
+    networks: [default, web]
+    depends_on:
+      im: {condition: service_healthy}
+  server:
+    ports: ["127.0.0.1:${DE_SERVER_PORT:-18661}:8080"]
+    networks: [default, web]
+    image: sha256:69b6fe78afdaef3430eacfe76ca5921cabdfbd94a898515063389fb765593cf9
+    restart: unless-stopped
+    pull_policy: never
+    environment:
+      DE_INTERNAL_TOKEN: ${DE_INTERNAL_TOKEN:?required}
+      DE_BOOTSTRAP_TOKEN: ${DE_BOOTSTRAP_TOKEN:?required}
+      DE_IM_URL: http://im:8080
+      DE_LOCAL_MODELS: ${DE_LOCAL_MODELS:-qwen2.5:1.5b}
+      DE_DSH16: "1"
+      DE_SLOTS: http://worker1:8080,http://worker2:8080
+    volumes: ["server:/data", "wrap:/run/secrets:ro"]
+    depends_on:
+      im: {condition: service_healthy}
+  worker1: &worker
+    image: sha256:efc167992c94ebf877367b2c566ce579adf14f1039915b6a55d0f8f8bffe4262
+    restart: unless-stopped
+    pull_policy: never
+    environment:
+      DE_INTERNAL_TOKEN: ${DE_INTERNAL_TOKEN:?required}
+      DE_IM_URL: http://im:8080
+      DE_LOCAL_MODELS: ${DE_LOCAL_MODELS:-qwen2.5:1.5b}
+      DE_MODEL_URL: ${DE_MODEL_URL:-http://host.docker.internal:11434}
+    networks: [default, inference]
+    init: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777"]
+    volumes: ["worker1:/data", "wrap:/run/secrets:ro"]
+    depends_on:
+      im: {condition: service_healthy}
+  worker2:
+    <<: *worker
+    volumes: ["worker2:/data", "wrap:/run/secrets:ro"]
+networks:
+  web: {}
+  inference: {}
+  default: {internal: true}
+volumes:
+  server: {}
+  wrap: {external: true, name: "${DE_WRAP_VOLUME:?required}"}
+  worker1: {}
+  worker2: {}
+  im: {}

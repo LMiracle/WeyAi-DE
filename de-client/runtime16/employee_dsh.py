@@ -117,7 +117,7 @@ def attach(host,model,boot):
                 if kind=='tool/call':bridge.audit(mid,i,d['name'],'called')
             if not group and memory:
                 server.memory_notice=''
-                memory.invoke(sid,mid,original,answer)
+                memory.defer(sid,mid,original,answer)
                 bridge._active(generation)
             return answer
         except Exception:
@@ -147,8 +147,20 @@ def attach(host,model,boot):
         finally:
             try:close()
             finally:stack,runtime,origin,sid,resumed,server=saved
-    host.dsh_reply=reply;host.dsh_group=group_reply;host.dsh_close=close
+    # SDK switches (including group turns) are not employee shutdowns.
+    def shutdown():
+        try:
+            if memory:memory.close()
+        finally:close()
+    host.dsh_reply=reply;host.dsh_group=group_reply;host.dsh_close=shutdown
+    # Re-attachment after a skill switch must replace, not stack, resume hooks.
+    if not hasattr(host,'_resume_without_memory'):host._resume_without_memory=host.resume
+    def resume(until):
+        host._resume_without_memory(until)
+        if memory:memory.start()
+    host.resume=resume
     def interrupt():
+        if memory:memory.cancel()
         from stop_tree16 import stop_tree
         active=runtime
         if active is not None and active.p.poll() is None:

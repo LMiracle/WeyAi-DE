@@ -7,7 +7,7 @@ process.umask(0o077)
 process.stdin.setEncoding('utf8')
 let raw = ''
 for await (const chunk of process.stdin) raw += chunk.toString('utf8')
-const {tenant, employee, owner, room, sessionId, endpoint, authorizedModel, nonce, question, answer, mid} = JSON.parse(raw)
+const {tenant, employee, owner, room, sessionId, endpoint, authorizedModel, nonce, question, answer, mid, stamp} = JSON.parse(raw)
 const identity = {scope:'organization', orgId:tenant, userId:JSON.stringify([employee,owner,room])}
 const listeners = new Map(), cleanup = []
 let keywordOnly = false, llmError = false
@@ -60,13 +60,20 @@ const user={id:mid,role:'user',source:{kind:'user'},content:[{type:'text',text:q
 const messages=[user]
 let notice=''
 try {
-  const result=await listeners.get('agent/pre-step')({agent:{id:sessionId,session},messages,turn:1,step:1,signal:new AbortController().signal},async()=>({kind:'enter',messages}))
   if(answer===undefined){
+    const result=await listeners.get('agent/pre-step')({agent:{id:sessionId,session},messages,turn:1,step:1,signal:new AbortController().signal},async()=>({kind:'enter',messages}))
     notice=result.messages.filter(m=>m.source?.kind==='weyai-memory').map(m=>m.content[0].text).join('\n')
       .replace(/^\s*→ call `memos_get.*$/gm,'').replace(/Available follow-up tools:[\s\S]*?\[END UNTRUSTED DATA\]/,'[END UNTRUSTED DATA]')
   } else {
+    // Wait for local initialization without issuing a second recall.
+    if(!authorizedModel){
+      let status,view
+      await routes.get('/weyai/memory/state').handler({method:'GET'},{writeHead(code){status=code;return this},end(data){view=JSON.parse(data)}})
+      if(status!==200||view.error||!view.settings.enabled)throw Error('MEMORY_INIT')
+    }
+    if(!Number.isSafeInteger(stamp))throw Error('MEMORY_STAMP')
     let seq=0
-    const emit=(type,data)=>listeners.get('session/event')(session,{type,data,time:Date.now(),seq:++seq})
+    const emit=(type,data)=>listeners.get('session/event')(session,{type,data,time:stamp,seq:++seq})
     emit('turn/start',{turn:1});emit('user/message',user)
     emit('assistant/message',{turn:1,message:{id:randomUUID(),content:[{type:'text',text:answer}]}})
     emit('turn/end',{turn:1,reason:'done'})

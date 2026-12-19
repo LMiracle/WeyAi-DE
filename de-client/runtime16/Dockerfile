@@ -12,6 +12,8 @@ COPY --chmod=755 dist/dsh16/linux/ /opt/dsh/node_modules/
 COPY --chmod=755 dist/dsh16/linux/@deepseek-ai/node-addon-system-linux-x64/ /opt/dsh/native/system/packages/linux-x64/
 COPY dist/dsh16/libatomic.so.1 /lib/x86_64-linux-gnu/libatomic.so.1
 COPY de-client/runtime16/ /app/runtime16/
+COPY dist/dsh16/pdf/pypdf-6.21.2-py3-none-any.whl /opt/pdf.whl
+RUN ["/usr/bin/python3","-IB","-c","import hashlib,zipfile; p='/opt/pdf.whl'; assert hashlib.sha256(open(p,'rb').read()).hexdigest()=='1d44d1a3a200f25062adff0085b02040e4646431ac2ccac22e42679e91466084'; zipfile.ZipFile(p).extractall('/opt/sheet')"]
 COPY dist/dsh16/memory/index.mjs dist/dsh16/memory/NOTICES.txt dist/dsh16/memory/LICENSE-MemOS.txt /opt/weyai-memory/
 RUN ["/opt/dsh/node/bin/node","--input-type=module","-e","import {readFileSync} from 'node:fs';import {createHash} from 'node:crypto';const p='/opt/weyai-memory/index.mjs';if(createHash('sha256').update(readFileSync(p)).digest('hex')!=='570493ac7246b4c61c7c0135b1124161241a1cd42ee8f7b929e8db64f23b9453')throw Error('MEMORY_PIN');await import(p)"]
 COPY --chmod=555 de-client/runtime16/isolated_bash16.py /opt/de-shell/bash

@@ -1,0 +1,34 @@
+"""Test-only model adapter for a disposable internal Docker network. No external inference."""
+import json
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+
+
+class Fixture(BaseHTTPRequestHandler):
+    def log_message(self,format,*args):pass
+    def do_POST(self):
+        size=int(self.headers.get('Content-Length','0'))
+        if not 0<size<=1048576:return self.send_error(400)
+        body=json.loads(self.rfile.read(size))
+        if self.path=='/v1/embeddings':
+            texts=body['input'];count=len(texts) if isinstance(texts,list) else 1
+            payload=dict(data=[dict(index=i,embedding=[1.0]+[0.0]*1023) for i in range(count)])
+        elif self.path in ('/v1/chat/completions','/api/chat'):
+            model=body.get('model')
+            if model not in ('qwen2.5:1.5b','qwen3:4b'):return self.send_error(400)
+            text='NODE-VERIFIED' if 'NODE-PROBE' in json.dumps(body['messages']) else 'NO-PROBE'
+            message=dict(role='assistant',content=text)
+            if body.get('stream'):
+                head=dict(id='chatcmpl-node20',model=model,object='chat.completion.chunk',created=1)
+                packets=[dict(head,choices=[dict(index=0,delta=message,finish_reason=None)]),
+                         dict(head,choices=[dict(index=0,delta={},finish_reason='stop')],usage=dict(prompt_tokens=5,completion_tokens=3,total_tokens=8))]
+                data=(''.join('data: '+json.dumps(row)+'\n\n' for row in packets)+'data: [DONE]\n\n').encode()
+                return self.reply(data,'text/event-stream')
+            payload=dict(model=model,message=message,done=True,prompt_eval_count=5,eval_count=3,
+                         choices=[dict(index=0,message=message,finish_reason='stop')],usage=dict(prompt_tokens=5,completion_tokens=3,total_tokens=8))
+        else:return self.send_error(404)
+        self.reply(json.dumps(payload).encode(),'application/json')
+
+    def reply(self,data,mime):
+        self.send_response(200);self.send_header('Content-Type',mime);self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
+
+if __name__=='__main__':ThreadingHTTPServer(('0.0.0.0',11434),Fixture).serve_forever()

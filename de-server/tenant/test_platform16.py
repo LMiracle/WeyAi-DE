@@ -110,7 +110,8 @@ class PlatformConsole(unittest.TestCase):
 
         def respond(url, op, body):
             if op == 'enroll':
-                return dict(workspace=body['tenant'])
+                self.assertTrue(body['resident'])
+                return dict(workspace=body['tenant'],renewalKey='a'*64)
             if op == 'activate':
                 live.update(employee=body['employee'], status='running')
             if op == 'state':

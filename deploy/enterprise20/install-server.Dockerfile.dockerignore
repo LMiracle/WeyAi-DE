@@ -1,0 +1,6 @@
+**
+!dist/node20/de-bootstrap
+!dist/node20/de-node-n2
+!deploy/enterprise20/de-node.service
+!deploy/enterprise20/linux/install.py
+!deploy/enterprise20/linux/bundle.py

@@ -1,0 +1,27 @@
+[Unit]
+Description=WeyAi DE node reporter
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=de-node
+Group=de-node
+StateDirectory=de-node
+StateDirectoryMode=0700
+UMask=0077
+EnvironmentFile=/etc/de-node/server.env
+ExecStart=/usr/local/bin/de-node -server ${DE_NODE_SERVER} -state /var/lib/de-node -ca /etc/de-node/ca.pem -enroll /var/lib/de-node/enroll.json
+Restart=on-failure
+RestartSec=15s
+NoNewPrivileges=true
+CapabilityBoundingSet=
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

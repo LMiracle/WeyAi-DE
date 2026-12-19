@@ -87,6 +87,8 @@ class Broker:
             del self.flows[nonce]
             session=secrets.token_urlsafe(32)
             self.sessions[session]=(time.monotonic()+28800,*flow['identity'])
+            if flow['payload']['client_id']=='weyai-im-desktop':
+                return dict(session=session,memberBinding=flow['identity'][0])
             return dict(session=session)
 
     def authorize(self,header,op):

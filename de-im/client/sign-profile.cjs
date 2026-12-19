@@ -1,0 +1,10 @@
+// Operator CLI. Keys stay outside the renderer, payloads and source repository.
+const fs=require('node:fs'),crypto=require('node:crypto'),{verifyProfile}=require('./origin.cjs')
+const [keyPath,name,origin,expiry,out]=process.argv.slice(2)
+if(!out||!expiry.endsWith('Z'))throw Error('Usage: node sign-profile.cjs PRIVATE_KEY COMPANY HTTPS_ORIGIN ISO_UTC OUTPUT')
+const key=crypto.createPrivateKey(fs.readFileSync(keyPath)),pub=crypto.createPublicKey(key)
+if(key.asymmetricKeyType!=='ed25519')throw Error('ED25519_REQUIRED')
+const body=JSON.stringify({version:1,name,origin,expires:Date.parse(expiry)})
+const raw=JSON.stringify({body,signature:crypto.sign(null,Buffer.from(body),key).toString('base64')})
+verifyProfile(raw,pub);fs.writeFileSync(out,raw,{flag:'wx',mode:0o600})
+console.log('profile verified',verifyProfile(fs.readFileSync(out,'utf8'),pub).origin)

@@ -1,5 +1,5 @@
 """Linux single-seat Cumora worker. No shell, guest, desktop or management proxy."""
-import base64, csv, io
+import base64, csv, io, socket
 from decimal import Decimal, localcontext
 import hashlib
 import hmac
@@ -13,6 +13,7 @@ import re
 
 import sqlite3
 import sys
+import tempfile
 import threading
 import time
 import unicodedata
@@ -39,6 +40,7 @@ class Endpoint:
         self.prefix = u.path.rstrip('/')
         self.tls = u.scheme == 'https'
         self.external = external
+        self.context = None
         if not external:
             try:
                 self.local(self.host)
@@ -54,7 +56,7 @@ class Endpoint:
 
     def request(self, path, body=None, headers=None, timeout=12):
         cls = http.client.HTTPSConnection if self.tls else http.client.HTTPConnection
-        with closing(cls(self.host, self.port, timeout=timeout)) as conn:
+        with closing(cls(self.host, self.port, timeout=timeout, **({'context':self.context} if self.context else {}))) as conn:
             conn.connect()
             if not self.external:
                 self.local(conn.sock.getpeername()[0])
@@ -62,8 +64,9 @@ class Endpoint:
                          {'Content-Type':'application/json', **(headers or {})})
             reply = conn.getresponse()
             require(reply.status == 200, 'UPSTREAM_HTTP_'+str(reply.status))
-            raw = reply.read(1048577)
-            require(len(raw) <= 1048576, 'UPSTREAM_SIZE')
+            limit=8*1024*1024 if path.startswith('/runtime/de-incoming/') else 1048576
+            raw = reply.read(limit+1)
+            require(len(raw) <= limit, 'UPSTREAM_SIZE')
             return json.loads(raw)
 
 
@@ -140,6 +143,24 @@ class Model:
         text = result['message']['content']
         require(isinstance(text,str) and text.strip() and len(text.encode()) <= 4096, 'MODEL_OUTPUT')
         return text.strip()
+
+
+def deadline(boot):
+    value=boot['expires']
+    if value is None:
+        require(re.fullmatch('[0-9a-f]{64}',boot.get('renewalKey','')),'RENEWAL_BINDING')
+        return math.inf  # in memory only; JSON uses null for a resident assignment
+    require(type(value) in (int,float) and math.isfinite(value),'EXPIRED')
+    return value
+
+
+def runtime_due(token):
+    # A scheduling hint only. IM verifies the signature and binding on peer.tail().
+    try:
+        payload=token.split('.')[1]
+        exp=json.loads(base64.urlsafe_b64decode(payload+'==='))['exp']
+        return type(exp) is int and exp<=time.time()+300
+    except (IndexError,KeyError,TypeError,ValueError):return False
 
 
 class NativePeer(GroupPeer):
@@ -518,7 +539,7 @@ class NativeDirect(Direct):
         require(len(entries)==1,'FILE_AMBIGUOUS')
         stored,sha=entries[0]
         require(re.fullmatch(r'm-[A-Za-z0-9_-]{1,126}\.(xlsx|csv|tsv|txt|md)',stored),'FILE_BINDING')
-        raw=self.host.workspace.read(stored)
+        raw=self.read_attachment(stored)
         require(hashlib.sha256(raw).hexdigest()==sha,'FILE_CHANGED')
         return stored,raw
 
@@ -547,20 +568,70 @@ class NativeDirect(Direct):
         saved=matches[0]['attachments'][0]
         require(saved['name']==name and saved['size']==len(raw),'FILE_READBACK')
 
+    def read_attachment(self,stored,limit=16*1024*1024):
+        ws=self.host.workspace
+        with ws.check(ws.path(stored)).open('rb') as stream:
+            require(os.fstat(stream.fileno()).st_size<=limit,'ATTACHMENT_SIZE')
+            raw=stream.read(limit+1)
+        require(len(raw)<=limit,'ATTACHMENT_SIZE')
+        return raw
+
+    def receive_attachment(self,mid,packet,stored):
+        ws=self.host.workspace
+        target=ws.path(stored)
+        digest=hashlib.sha256()
+        chunked='data' not in packet
+        if chunked:
+            size=packet.get('size')
+            expected=packet.get('sha256')
+            require(type(size) is int and size>0 and isinstance(expected,str) and
+                    re.fullmatch('[a-fA-F0-9]{64}',expected),'ATTACHMENT_TRANSFER')
+        stream=tempfile.NamedTemporaryFile(dir=target.parent,delete=False)
+        tmp=Path(stream.name)
+        try:
+            with stream:
+                offset=0
+                while True:
+                    part=self.peer._api(f'de-incoming/{mid}?offset={offset}') if chunked else packet
+                    require(isinstance(part,dict) and part.get('mid')==mid and part.get('name')==packet['name'],'FILE_BINDING')
+                    require(isinstance(part.get('data'),str),'ATTACHMENT_TRANSFER')
+                    try:raw=base64.b64decode(part['data'],validate=True)
+                    except ValueError:raise ValueError('ATTACHMENT_TRANSFER') from None
+                    require(raw and (not chunked or len(raw)==min(1048576,size-offset)),'ATTACHMENT_TRANSFER')
+                    stream.write(raw)
+                    digest.update(raw)
+                    offset+=len(raw)
+                    if not chunked or offset==size:break
+                if chunked:require(digest.hexdigest()==expected.lower(),'ATTACHMENT_TRANSFER')
+            # Publish without replacing an existing file, as Workspace.write does.
+            os.link(ws.check(tmp),ws.path(stored))
+        finally:
+            tmp.unlink(missing_ok=True)
+        return digest.hexdigest(),offset
+
     def files(self, op, mid, **kwargs):
         require(op=='incoming' and (not self.host.external or getattr(self.host,'dsh_workspace',False)),'LOCAL_ATTACHMENTS_ONLY')
+        require(re.fullmatch('m-[A-Za-z0-9_-]{1,126}',mid),'FILE_BINDING')
         packet=self.peer._api('de-incoming/'+mid)
         require(packet.get('mid')==mid,'FILE_BINDING')
         suffix=Path(packet['name']).suffix.lower()
-        require(suffix in ('.csv','.tsv','.txt','.md','.xlsx'),'FILE_TYPE')
-        raw=base64.b64decode(packet['data'],validate=True)
-        require(0<len(raw)<=524288,'FILE_SIZE')
-        stored=mid+suffix
+        safe=('.csv','.tsv','.txt','.md','.xlsx','.docx','.pptx','.pdf')
+        stored=mid+(suffix if suffix in safe else '.bin')
         name=packet['name']
         require(0<len(name)<=255 and name.isprintable() and not re.search(r'[/\\]',name),'FILE_NAME')
-        self.host.workspace.write(stored,raw)
+        sha,size=self.receive_attachment(mid,packet,stored)
         with self.db() as db:
-            db.execute('INSERT INTO received16 VALUES(?,?,?,?,?)',(self.room,self.owner,name,stored,hashlib.sha256(raw).hexdigest()))
+            db.execute('INSERT INTO received16 VALUES(?,?,?,?,?)',(self.room,self.owner,name,stored,sha))
+        if getattr(self.host,'dsh_workspace',False):
+            from attachment20 import prepare,MAX_FILE
+            text=prepare(self.read_attachment(stored,MAX_FILE),suffix)
+            if text is not None:
+                stored=mid+'-content.txt'
+                self.host.workspace.write(stored,text.encode('utf8'))
+        elif size>16*1024*1024:
+            raise ValueError('ATTACHMENT_SIZE')
+        elif suffix not in ('.csv','.tsv','.txt','.md','.xlsx'):
+            raise ValueError('ATTACHMENT_UNSUPPORTED')
         return stored
 
 
@@ -595,7 +666,7 @@ def profile(b):
         identifier(b[key])
     require(b['group']!=b['direct'] and b['owner']!=b['employee'], 'SCOPE')
     require(isinstance(b['token'],str) and re.fullmatch('[!-~]{1,8192}',b['token']), 'TOKEN')
-    require(type(b['expires']) in (int,float) and math.isfinite(b['expires']), 'EXPIRED')
+    deadline(b)
     p = dict(agent='',rules='',memory='',soul='')
     p.update(b['profile'])
     p.pop('limit',None)
@@ -607,9 +678,18 @@ def profile(b):
 
 class Worker:
     def __init__(self, root, env):
+        self.node_id=env.get('DE_NODE_ID')
         self.key = env['DE_INTERNAL_TOKEN']
         require(re.fullmatch('[!-~]{20,4096}', self.key), 'INTERNAL_TOKEN')
-        self.im = Endpoint(env['DE_IM_URL'])
+        address=env['DE_IM_URL']
+        self.im = Endpoint(address,external=address.startswith('https://'))
+        if 'DE_IM_CA_B64' in env:
+            import ssl
+            require(self.im.tls and not self.im.prefix,'IM_TLS_REQUIRED')
+            pem=base64.b64decode(env['DE_IM_CA_B64'],validate=True).decode('ascii')
+            require(pem.startswith('-----BEGIN CERTIFICATE-----') and 'PRIVATE KEY' not in pem,'IM_CA')
+            self.im.context=ssl.create_default_context(cadata=pem)
+            self.im.context.minimum_version=ssl.TLSVersion.TLSv1_2
         self.model_env={k:v for k,v in env.items() if k=='DE_WEYTOKEN_URL' or k.startswith(('DE_MODEL_', 'DE_ALLOW_EXTERNAL_MODEL','DE_LOCAL_MODELS'))}
         self.model = Model(self.model_env)
         self.root = Path(root).absolute()
@@ -622,6 +702,9 @@ class Worker:
         self.interrupted = threading.Event()
         self.host = None
         self.closed = False
+        self.retry_at=0.0
+        self.retry_delay=1
+        self.reconnecting=False
         self.lease = (self.root/'.lease').open('a+b')
         try:
             if os.name=='posix':
@@ -635,8 +718,17 @@ class Worker:
                 require(ledger.is_file() and ledger.stat().st_size>0 and ledger.stat().st_nlink==1
                         and (self.folder/'profile').is_dir(), 'LEDGER_MISSING')
                 self.bind(self.meta['boot'],True)
+                # Older snapshots lack the reason; require an expired JWT and an independent IM rejection.
+                if (self.meta['status']=='fault' and 'runtimeFault' not in self.meta and self.peer
+                        and runtime_due(self.meta['boot']['token'])):
+                    try:self.peer.tail()
+                    except Exception as probe:
+                        if code(probe)=='UPSTREAM_HTTP_401':self.save(runtimeFault=True,faultCode=code(probe))
                 if self.meta['status']=='running':
-                    if self.meta['boot']['expires']>time.time(): self.host.resume(self.meta['boot']['expires'])
+                    if not self.host:raise ValueError('NOT_ACTIVE')
+                    if deadline(self.meta['boot'])>time.time():
+                        self.reconnecting=self.meta['boot']['expires'] is None
+                        self.host.resume(deadline(self.meta['boot']))
                     else: self.save(status='paused')
             else:
                 require(not self.folder.exists(), 'ORPHAN')
@@ -718,7 +810,7 @@ class Worker:
             host.bridge.bind_cost(unit,budget,restore)
             direct = NativeDirect(host,peer,b)
             if not restore:
-                host.resume(b['expires'])
+                host.resume(deadline(b))
                 pins={}
                 if self.model.external and not self.model.wey_token and 'DE_MODEL_REMOTE_TENANT' in self.model_env:
                     pins['keyPin']=self.pin_key(self.model.headers['Authorization'].removeprefix('Bearer '))
@@ -737,20 +829,43 @@ class Worker:
             self.lease.close()
 
     def expire(self):
-        if self.meta['status']=='running' and self.meta['boot']['expires']<=time.time():
+        if self.meta['status']=='running' and deadline(self.meta['boot'])<=time.time():
             self.host.pause(); self.save(status='paused')
+
+    def renew_runtime(self,*,resuming=False):
+        # Only the active seat can renew. No DE-Server credentials on this route.
+        with self.lock:
+            boot=self.meta['boot']
+            require(self.meta['status']==('paused' if resuming else 'running') and boot['expires'] is None,'STALE')
+            if not self.peer or not self.direct:raise ValueError('NOT_ACTIVE')
+            scope={k:boot[k] for k in ('tenant','employee','owner','computer','assignment')}
+            reply=self.im.request('/runtime-renew',encode(scope),{'Authorization':'Bearer '+boot['renewalKey']},timeout=5)
+            token=reply['token']
+            require(isinstance(token,str) and not runtime_due(token),'STALE')
+            candidate=dict(boot,token=token)
+            profile(candidate)
+            peer=NativePeer(self.peer.turn,self.im,token)
+            peer.tail()
+            self.save(boot=candidate)
+            self.direct.peer=self.peer=peer
 
     def tick(self):
         with self.lock:
             require(not self.closed,'CLOSED')
             self.expire()
             if self.meta['status']!='running': return
+            if self.retry_at>time.monotonic():return
+            boot=self.meta['boot']
+            if boot['expires'] is None and (runtime_due(boot['token']) or self.reconnecting):
+                self.renew_runtime()
             self.direct.poll()
             cursor = self.meta['cursor']
             if self.peer.tail()>cursor:
                 draft = self.peer.read_draft(cursor)
                 if draft: self.peer.commit(draft)
                 self.save(cursor=cursor+1)
+            self.retry_delay=1
+            self.reconnecting=False
 
     def pump(self):
         while not self.closed:
@@ -761,11 +876,25 @@ class Worker:
                 try: self.tick()
                 except Exception as exc:
                     if self.interrupted.is_set():continue
-                    if self.meta['status']=='running' and self.meta['boot']['expires']<=time.time():
+                    if self.meta['status']=='running' and deadline(self.meta['boot'])<=time.time():
                         self.expire();continue
+                    if self.meta['status']=='running' and self.meta['boot']['expires'] is None:
+                        retry=isinstance(exc,(ConnectionError,TimeoutError,socket.gaierror,http.client.HTTPException)) or code(exc) in ('UPSTREAM_HTTP_502','UPSTREAM_HTTP_503','UPSTREAM_HTTP_504')
+                        if code(exc)=='UPSTREAM_HTTP_401' and not self.reconnecting:
+                            retry=True
+                        if retry:
+                            self.reconnecting=True
+                            self.retry_at=time.monotonic()+self.retry_delay
+                            self.retry_delay=min(30,self.retry_delay*2)
+                            continue
                     if self.host:
                         self.host.pause(); self.host.last_error=code(exc)
-                    self.save(status='fault')
+                    # A model 401 must never authorize runtime recovery.
+                    runtime_fault=False
+                    if self.peer and code(exc)=='UPSTREAM_HTTP_401':
+                        try:self.peer.tail()
+                        except Exception as probe:runtime_fault=code(probe)=='UPSTREAM_HTTP_401'
+                    self.save(status='fault',runtimeFault=runtime_fault,faultCode=code(exc))
 
     def select_model(self,boot):
         self.model = self.resolve_model(boot)
@@ -839,7 +968,7 @@ class Worker:
             time.sleep(.2)
             meta=self.meta
             boot=meta.get('boot')
-            if not boot or meta['status']!='running' or boot['expires']>time.time():continue
+            if not boot or meta['status']!='running' or deadline(boot)>time.time():continue
             try:
                 self._interrupt(dict(tenant=boot['tenant'],employee=boot['employee']),boot)
             except (ValueError,OSError,RuntimeError):
@@ -857,7 +986,7 @@ class Worker:
             host=self.host
             if expired is not None:
                 if self.closed or self.meta.get('boot') is not expired or self.meta['status']!='running':return
-                if expired['expires']>time.time():return
+                if deadline(expired)>time.time():return
             if host is None:raise ValueError('DEVICE_MISMATCH')
             def bound():
                 boot=self.meta.get('boot',{})
@@ -896,17 +1025,76 @@ class Worker:
             require(not self.closed and type(body) is dict,'REQUEST')
             self.expire()
             status = self.meta['status']
+            if op=='takeover':
+                if not self.host or not self.peer or not self.direct:raise ValueError('NOT_ACTIVE')
+                current=self.meta['boot']
+                fields={'tenant','employee','owner','workspace','nativeOwner','group','direct','computer'}
+                require(set(body)==fields|{'token','renewalKey','previousAssignment','assignment','requestId','targetNode'} and
+                        all(body[k]==current.get(k) for k in fields),'DEVICE_MISMATCH')
+                require(self.node_id and self.node_id==body['targetNode'] and current['expires'] is None,'NODE_SCOPE')
+                require(isinstance(body['requestId'],str) and re.fullmatch('[a-f0-9]{32}',body['requestId']),'BAD_REQUEST_ID')
+                receipt={k:body[k] for k in ('previousAssignment','assignment','requestId','targetNode')}
+                if self.meta.get('transfer')==receipt:
+                    require(status=='running' and current['assignment']==body['assignment'],'STALE')
+                else:
+                    require(status=='paused' and current['assignment']==body['previousAssignment'] and
+                            current['assignment']!=body['assignment'],'STALE')
+                    candidate=dict(current,assignment=body['assignment'],token=body['token'],renewalKey=body['renewalKey'])
+                    profile(candidate)
+                    turn=GroupTurn(self.host,*routing(candidate),candidate['computer'],candidate['assignment'])
+                    peer=NativePeer(turn,self.im,candidate['token'])
+                    require(peer.tail()>=self.meta['cursor'],'CURSOR_DRIFT')
+                    # Commit the new placement without consuming messages received during transfer.
+                    self.save(boot=candidate,status='running',transfer=receipt,runtimeFault=False,faultCode=None)
+                    self.direct.peer=self.peer=peer
+                    try:self.host.resume(deadline(candidate))
+                    except Exception:
+                        self.host.pause();self.save(status='fault',faultCode='TRANSFER_START_FAILED');raise
+                    self.reconnecting=False;self.retry_at=0.0
+                op,body='state',{}
+            if op=='makeResident':
+                current=self.meta.get('boot',{})
+                if not self.host or not self.peer or not self.direct:raise ValueError('NOT_ACTIVE')
+                require(status=='running' and current['expires'] is not None,'STALE')
+                fields={'tenant','employee','owner','workspace','nativeOwner','group','direct','computer','assignment'}
+                require(set(body)==fields|{'token','renewalKey'} and all(body[k]==current.get(k) for k in fields),'DEVICE_MISMATCH')
+                candidate=dict(current,token=body['token'],renewalKey=body['renewalKey'],expires=None)
+                profile(candidate)
+                peer=NativePeer(self.peer.turn,self.im,candidate['token'])
+                peer.tail()
+                self.save(boot=candidate)
+                self.direct.peer=self.peer=peer
+                self.host.resume(deadline(candidate))
+                op,body='state',{}
+            if op=='refreshRuntime':
+                current=self.meta.get('boot',{})
+                if not self.host or not self.peer or not self.direct:raise ValueError('NOT_ACTIVE')
+                require(current['expires'] is not None and deadline(current)>time.time() and
+                        (status=='running' or (status=='fault' and self.meta.get('runtimeFault') is True)), 'STALE')
+                fields={'tenant','employee','owner','workspace','nativeOwner','group','direct','computer','assignment'}
+                require(set(body)==fields|{'token'} and all(body[k]==current.get(k) for k in fields),'DEVICE_MISMATCH')
+                require(isinstance(body['token'],str) and not runtime_due(body['token']),'STALE')
+                peer=NativePeer(self.peer.turn,self.im,body['token'])
+                peer.tail()
+                # Neither DM nor group cursor may move during a credential refresh.
+                self.save(boot=dict(current,token=body['token']))
+                self.direct.peer=self.peer=peer
+                if status=='fault':
+                    self.host.resume(deadline(current))
+                    self.host.last_error=None
+                    self.save(status='running',runtimeFault=False,faultCode=None)
+                op,body='state',{}
             if op=='renewLease':
                 current=self.meta.get('boot',{})
-                require(status=='paused' and current['expires']<=time.time(),'STALE')
+                require(status=='paused' and deadline(current)<=time.time(),'STALE')
                 fields={'tenant','employee','owner','workspace','nativeOwner','group','direct','computer','assignment'}
                 require(set(body)==fields|{'token','expires'} and all(body[k]==current[k] for k in fields),'DEVICE_MISMATCH')
-                require(type(body['expires']) is int and time.time()<body['expires']<=time.time()+86400,'EXPIRED')
+                require(type(body['expires']) is int and time.time()<deadline(body)<=time.time()+86400,'EXPIRED')
                 # Reuse activation validation without accepting any profile changes.
                 body=dict(current,token=body['token'],expires=body['expires'])
                 op='activate'
             if op=='activate':
-                require(body['expires']>time.time(),'EXPIRED')
+                require(deadline(body)>time.time(),'EXPIRED')
                 if 'limit' in body['profile']:
                     body=dict(body,profile={k:v for k,v in body['profile'].items() if k!='limit'})
                 if self.host:
@@ -926,7 +1114,7 @@ class Worker:
                     peer.tail()
                     self.save(boot=boot)
                     self.direct.peer=self.peer=peer
-                    if status=='running': self.host.resume(boot['expires'])
+                    if status=='running': self.host.resume(deadline(boot))
                 else:
                     require(status in ('idle','retired') and body['employee'] not in self.meta['retired'],'SLOT_BUSY')
                     self.select_model(body)
@@ -965,10 +1153,19 @@ class Worker:
                 require(not body and (op=='state' or self.host), 'NOT_ACTIVE')
                 if op=='pause':
                     self.host.pause(); self.save(status='paused')
-                elif op=='resume' and status!='running':
-                    until = self.meta['boot']['expires']
+                    self.reconnecting=False
+                    self.retry_at=0.0
+                elif op in ('resume','restore') and status!='running':
+                    if not self.peer or not self.direct:raise ValueError('NOT_ACTIVE')
+                    if op=='restore':require(self.node_id and status=='paused','NODE_SCOPE')
+                    until = deadline(self.meta['boot'])
                     require(until>time.time(),'EXPIRED')
-                    tail = self.peer.tail(); self.direct.skip()
+                    if self.meta['boot']['expires'] is None:
+                        self.renew_runtime(resuming=True)
+                    if op=='restore':
+                        tail=self.meta['cursor'];require(self.peer.tail()>=tail,'CURSOR_DRIFT')
+                    else:
+                        tail = self.peer.tail(); self.direct.skip()
                     self.host.resume(until)
                     self.save(status='running',cursor=tail)
                 elif op=='retire':
@@ -976,16 +1173,21 @@ class Worker:
                     self.host.bridge.close(); self.host.remove_workspace()
                     self.save(status='retired',retired=self.meta['retired']+[self.meta['boot']['employee']])
                     self.host=self.peer=self.direct=None
-                else: require(op in ('state','resume'),'OPERATION')
+                else: require(op in ('state','resume','restore'),'OPERATION')
             result = dict(ok=True,status=self.meta['status'],used=0)
             if self.host:
                 unit,budget=self.host.bridge.cost
-                result.update(leaseExpired=self.meta['boot']['expires']<=time.time(),skillDigest=self.meta['boot'].get('skillDigest'),skillRevision=self.meta['boot'].get('skillRevision',0),dshWorkspace=self.meta['boot'].get('dshWorkspace',False),plugins=self.meta['boot'].get('plugins',[]),sealed='sealedGrant' in self.meta['boot'],pluginStatus=getattr(self.host,'plugin_status','pending'),memoryStatus=getattr(self.host,'memory_status','pending'))
+                result.update(resident=self.meta['boot']['expires'] is None,reconnecting=self.reconnecting,leaseExpired=deadline(self.meta['boot'])<=time.time(),skillDigest=self.meta['boot'].get('skillDigest'),skillRevision=self.meta['boot'].get('skillRevision',0),dshWorkspace=self.meta['boot'].get('dshWorkspace',False),plugins=self.meta['boot'].get('plugins',[]),sealed='sealedGrant' in self.meta['boot'],pluginStatus=getattr(self.host,'plugin_status','pending'),memoryStatus=getattr(self.host,'memory_status','pending'))
                 if self.model.external:
                     result.update(keyRevision=self.meta.get('keyRevision',0),standby=not self.model.wey_token and 'DE_MODEL_STANDBY_FILE' in self.model_env)
                 used,tokens=self.host.bridge.usage16()
+                if self.direct is not None:
+                    result['recoveryCheckpoint']=dict(schema=1,directCursor=self.direct.cursor,
+                        groupCursor=self.meta['cursor'],claims=used,missing=tokens['missing'])
                 result.update(tokens=tokens,unitFen=unit,budgetFen=budget,reservedFen=used*unit,modelName=self.model.name,provider=self.model.target[0],lastModel=getattr(self.model,'last',None),used=used,
-                              employee=self.meta['boot']['employee'],errorCode=self.host.last_error)
+                              employee=self.meta['boot']['employee'],errorCode=self.host.last_error or self.meta.get('faultCode'),
+                              runtimeRefreshDue=self.meta['boot']['expires'] is not None and (self.meta['status']=='running' and runtime_due(self.meta['boot']['token'])) or
+                                  (self.meta['status']=='fault' and self.meta.get('runtimeFault') is True))
             return result
 
 

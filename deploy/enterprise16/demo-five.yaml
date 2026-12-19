@@ -1,0 +1,35 @@
+# Optional five-seat demo overlay, applied after compose.yaml and dsh16.yaml.
+# Supply the same pinned worker image, model environment and wrap secret as worker1.
+x-demo-worker: &demo-worker
+  image: ${DE_DEMO_WORKER_IMAGE:?pin the current worker image}
+  pull_policy: never
+  restart: unless-stopped
+  init: true
+  environment:
+    DE_INTERNAL_TOKEN: ${DE_INTERNAL_TOKEN:?required}
+    DE_IM_URL: http://im:8080
+    DE_LOCAL_MODELS: ${DE_LOCAL_MODELS:-qwen2.5:1.5b}
+    DE_MODEL_URL: ${DE_MODEL_URL:-http://host.docker.internal:11434}
+    DE_WEYTOKEN_URL: ${DE_WEYTOKEN_URL:-}
+  networks: [default, inference]
+  tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777"]
+  secrets: [de_slot_wrap]
+  depends_on:
+    im: {condition: service_healthy}
+services:
+  server:
+    environment:
+      DE_SLOTS: http://worker1:8080,http://worker2:8080,http://worker3:8080,http://worker4:8080,http://worker5:8080
+  worker3:
+    <<: *demo-worker
+    volumes: ["worker3:/data"]
+  worker4:
+    <<: *demo-worker
+    volumes: ["worker4:/data"]
+  worker5:
+    <<: *demo-worker
+    volumes: ["worker5:/data"]
+volumes:
+  worker3: {}
+  worker4: {}
+  worker5: {}

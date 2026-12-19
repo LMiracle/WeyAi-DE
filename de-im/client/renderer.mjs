@@ -39,7 +39,7 @@ ${keep(200)}`)
 transform('api/client.ts','2843ce343d94abc7f13ed615',keep=>`${keep(1,10)}
 function resolveServerOrigin() {
   if (!window.deIM) return ''
-  const origin = (import.meta.env.VITE_CUMORA_API_BASE || '').replace(/\\/+$/, '')
+  const origin = (window.deIM?.importProfile ? window.deIM.profile?.origin || '' : import.meta.env.VITE_CUMORA_API_BASE || '').replace(/\\/+$/, '')
   if (!/^https:\\/\\/[a-z0-9.-]+(:\\d+)?$|^http:\\/\\/127\\.0\\.0\\.1:\\d+$/i.test(origin)
       || /(^|\\.)cumora\\.ai$/i.test(new URL(origin).hostname.replace(/\\.$/, ''))) return ''
   return origin
@@ -71,7 +71,7 @@ import {useApp} from '@/stores/app'
 type Flow = {nonce:string;url?:string}
 type Result = {pending:true} | {session:string}
 declare global {
-  interface Window { deIM?: {cancel?():Promise<void>;start():Promise<Flow>;poll(nonce:string):Promise<Result>;logout(session:string):Promise<unknown>} }
+  interface Window { deIM?: {profile?:{name:string;origin:string};importProfile?(raw:string):Promise<string>;knowledge?(args:unknown):Promise<{bytes?:Uint8Array;error?:string;status?:string}>;cancel?():Promise<void>;start():Promise<Flow>;poll(nonce:string):Promise<Result>;logout(session:string):Promise<unknown>} }
 }
 async function post(op:string, body:object, session?:string) {
   const response = await fetch('/sso/'+op, {method:'POST',mode:'same-origin',redirect:'error',cache:'no-store',
@@ -156,7 +156,20 @@ export function AuthGate({children}:{children:ReactNode;unauthFallback?:ReactNod
       <div className="text-sm font-semibold text-skype-deep">WeyAi IM</div>
       <h1 className="text-2xl font-semibold mt-3">微元 · 数字员工</h1>
       <p role="status" className="my-6 text-sm text-ink-500">{message || '使用已绑定企业的 WeyToken 账号登录。'}</p>
-      {busy ? <button className="w-full rounded-lg py-3 border" onClick={()=>{active.current?.abort();active.current=null;setBusy(false);setMessage('已取消授权')}}>取消登录</button>
+      {window.deIM?.importProfile&&<div className="mb-5 text-sm">
+        <p className="mb-2 break-all">{window.deIM.profile?window.deIM.profile.name+' · '+window.deIM.profile.origin:'首次使用，请导入管理员签发的企业配置。'}</p>
+        <label className="cursor-pointer text-skype-deep">{window.deIM.profile?'切换企业配置':'导入企业配置'}
+          <input type="file" aria-label="企业配置文件" className="hidden" disabled={busy} onChange={async e=>{
+            const f=e.currentTarget.files?.[0];e.currentTarget.value='';if(!f)return
+            setBusy(true);setMessage('正在验证配置与服务器…')
+            try{
+              const result=f.size<=8192?await window.deIM?.importProfile?.(await f.text()):'invalid'
+              if(result!=='saved')setMessage(result==='unavailable'?'无法验证服务器连接或证书，原配置未更改。':'配置签名无效或已过期，请联系管理员。')
+            }catch{setMessage('企业配置导入失败，请重试。')}finally{setBusy(false)}
+          }}/>
+        </label>
+      </div>}
+      {window.deIM?.importProfile&&!window.deIM.profile?null:busy ? <button className="w-full rounded-lg py-3 border" onClick={()=>{active.current?.abort();active.current=null;setBusy(false);setMessage('已取消授权')}}>取消登录</button>
         : <button className="w-full rounded-lg py-3 bg-skype-deep text-white font-semibold" onClick={login}>使用 WeyToken 登录</button>}
     </section>
   </main>
@@ -244,7 +257,7 @@ transform('mobile/MobileChatList.tsx','3efff654eb4a2755e308a18f',keep=>[
   keep(611,615).replace('setActionFor({ c, coords })','select(c.id)'),keep(617)
 ].join('\n'))
 transform('desktop/ChatPane.tsx','a88263097db11cfe916692e4',keep=>[
-  keep(1,358),keep(374,1244).replace('updateSlash(value, caret)','/* DE: no slash commands */'),keep(1245,1247),'            accept=".txt,.md,.csv,.tsv" aria-label="选择文本附件"',keep(1253,1418),'function EmptyConversationState(){return <main className="grid place-items-center text-ink-500">选择会话查看消息</main>}',keep(1722,1979),
+  keep(1,358),keep(374,1244).replace('updateSlash(value, caret)','/* DE: no slash commands */'),keep(1245,1247),'            aria-label="选择附件"',keep(1253,1418).replace("title={t('chat.attachFile')}",'title="选择附件（单个文件，所有类型）"'),'function EmptyConversationState(){return <main className="grid place-items-center text-ink-500">选择会话查看消息</main>}',keep(1722,1979),
   '<header className="p-4 font-semibold border-b border-ink-100">{c?.title}</header>',keep(1986,2131),keep(2133)
 ].join('\n'))
 transform('mobile/MobileChat.tsx','62a7ff2620dce669c2145a72',keep=>[
@@ -262,7 +275,7 @@ update('App.tsx','  const mobile=useIsMobile()',`  const mobile=useIsMobile()
   useEffect(()=>{if(convoId) void useMessages.getState().loadConversation(convoId)},[convoId])`)
 update('stores/auth.ts','interface AuthState {','interface AuthState {\n  readOnly?: boolean')
 update('components/AuthGate.tsx','token:session,user:me.user','token:session,readOnly:(me as {readonly?:boolean}).readonly!==false,user:me.user')
-update('api/client.ts',"if (!token || (init?.method ?? 'GET') !== 'GET' ||",String.raw`const write=init?.method==='POST' && useAuth.getState().readOnly===false && (path==='/conversations'||/^\/conversations\/[\w.-]+\/(messages|read|members)$/.test(path))
+update('api/client.ts',"if (!token || (init?.method ?? 'GET') !== 'GET' ||",String.raw`const write=init?.method==='POST' && useAuth.getState().readOnly===false && (path==='/conversations'||/^\/conversations\/[\w.-]+\/(messages|read|members|uploads(?:\/[a-f0-9]{32})?)$/.test(path))
   if (!token || (!write && ((init?.method ?? 'GET') !== 'GET' ||`)
 update('api/client.ts',".test(path)) throw new ApiError('Unavailable',403)",".test(path)))) throw new ApiError('Unavailable',403)")
 update('desktop/ChatPane.tsx','export function ChatPane() {',`import {useAuth as useDEAuth} from '@/stores/auth'
@@ -278,6 +291,7 @@ update('desktop/ChatPane.tsx','<ScrollToLatestButton visible={!atBottom} onClick
 transform('components/Message.tsx','f0fd1dc5a94225ee9c37485d',keep=>[keep(1,1059),`import {http as deRequest} from '@/api/client'
 import {useConversations as useDERooms} from '@/stores/conversations'
 import {useAuth as useDEIdentity} from '@/stores/auth'
+import {readFileParts} from '@/lib/chat-files'
 function AttachmentCard({ msg }: { msg: Message }) {
   const rooms=useDERooms(s=>s.list),people=useParticipants(s=>s.byId),readonly=useDEIdentity(s=>s.readOnly!==false)
   const allowed=!readonly&&!people[msg.authorId]?.departedAt&&!!msg.quotedMessageId&&people[msg.authorId]?.kind==='agent'&&rooms.some(c=>c.id===msg.conversationId&&c.kind==='direct')
@@ -296,20 +310,32 @@ function AttachmentCard({ msg }: { msg: Message }) {
   const [issue,setIssue]=useState('')
   const [active,setActive]=useState(false)
   const [preview,show]=useState<string|null>(null)
+  function readable(a:NonNullable<Message['attachments']>[number]) {
+    return /[.](txt|md|csv|tsv)$/i.test(a.name)&&(!a.mime||['text/plain','text/csv','text/markdown','text/tab-separated-values'].includes(a.mime))&&(a.size??0)<=524288
+  }
   async function save(index:number,view=false) {
     setActive(true);setIssue('')
     try {
       const path='/conversations/'+encodeURIComponent(msg.conversationId)+'/messages/'+encodeURIComponent(msg.id)+'/files/'+index
-      const file=await deRequest<{name:string;data:string}>(path)
-      if(file.name!==msg.attachments?.[index]?.name)throw Error('FILE_MISMATCH')
-      const data=Uint8Array.from(atob(file.data),c=>c.charCodeAt(0))
-      if(view){show(new TextDecoder('utf-8',{fatal:true}).decode(data));return}
-      const href=URL.createObjectURL(new Blob([data],{type:'application/octet-stream'}))
-      const link=document.createElement('a');link.href=href;link.download=file.name;link.click()
+      const a=msg.attachments?.[index],epoch=useDEIdentity.getState().contextEpoch
+      if(!a)throw Error('FILE_MISMATCH')
+      const blob=await readFileParts(path,a.name,a.size)
+      if(epoch!==useDEIdentity.getState().contextEpoch)throw Error('FILE_MISMATCH')
+      if(view){
+        const data=new Uint8Array(await blob.arrayBuffer())
+        show(null)
+        try{
+          if(!readable(a)||data.length>524288||data.includes(0))throw Error('NOT_TEXT')
+          show(new TextDecoder('utf-8',{fatal:true}).decode(data))
+        }catch{setIssue('此文件不支持文本预览，请下载后查看。')}
+        return
+      }
+      const href=URL.createObjectURL(blob)
+      const link=document.createElement('a');link.href=href;link.download=a.name;link.click()
       setTimeout(()=>URL.revokeObjectURL(href),60000)
     }catch{setIssue('文件读取失败，请检查会话权限或文件状态。')}finally{setActive(false)}
   }
-  return <section className="mt-2 flex flex-col gap-2">{msg.attachments?.map((a,index)=><div key={index}><button type="button" disabled={active} className="p-3 rounded-lg bg-cloud border border-ink-100 text-ink-900 text-left" onClick={()=>void save(index)}>下载 · {a.name}</button>{/[.](txt|md|csv|tsv)$/i.test(a.name)&&<button className="ml-3 text-sm text-skype-deep" disabled={active} onClick={()=>void save(index,true)}>预览</button>}{allowed&&index===0&&targets.length>0&&/[.](txt|md)$/i.test(a.name)&&!request&&<button className="ml-3 text-sm text-skype-deep" onClick={()=>setRequest('share-'+crypto.randomUUID())}>转交副本</button>}</div>)}
+  return <section className="mt-2 flex flex-col gap-2">{msg.attachments?.map((a,index)=><div key={index}><button type="button" disabled={active} className="p-3 rounded-lg bg-cloud border border-ink-100 text-ink-900 text-left" onClick={()=>void save(index)}>下载 · {a.name}</button>{readable(a)&&<button className="ml-3 text-sm text-skype-deep" disabled={active} onClick={()=>void save(index,true)}>预览</button>}{allowed&&index===0&&targets.length>0&&readable(a)&&/[.](txt|md)$/i.test(a.name)&&!request&&<button className="ml-3 text-sm text-skype-deep" onClick={()=>setRequest('share-'+crypto.randomUUID())}>转交副本</button>}</div>)}
   {request&&<section aria-label="授权转交" className="p-3 bg-cloud rounded-lg text-ink-900 flex flex-col gap-3">
     <p>仅转交此文件的副本，不共享原私聊或工作区。接收方可能产生模型费用。</p>
     <select aria-label="接收员工" value={dest} disabled={locked} onChange={e=>choose(e.target.value)}><option value="">选择接收员工</option>{targets.map(c=><option key={c.id} value={c.id}>{c.title}</option>)}</select>
@@ -317,7 +343,7 @@ function AttachmentCard({ msg }: { msg: Message }) {
     <div className="flex justify-end gap-4"><button disabled={active} onClick={()=>{setRequest('');choose('');editTask('');lock(false);setIssue('')}}>取消</button><button disabled={!dest||!task.trim()||active} onClick={()=>void share()}>{locked?'重试转交':'确认授权并转交'}</button></div>
   </section>}{preview!==null&&<div className="p-3 rounded-lg bg-cloud"><button onClick={()=>show(null)}>关闭预览</button><pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all">{preview}</pre></div>}{issue&&<small role="alert">{issue}</small>}</section>
 }`,keep(1075)].join('\n'))
-update('api/client.ts',"if (!token || (!write &&",String.raw`const download=(init?.method??'GET')==='GET' && /^\/conversations\/[\w.-]+\/messages\/[\w.-]+\/files\/\d{1,2}$/.test(path)
+update('api/client.ts',"if (!token || (!write &&",String.raw`const download=(init?.method??'GET')==='GET' && /^\/conversations\/[\w.-]+\/messages\/[\w.-]+\/files\/\d{1,2}(?:\?offset=\d+)?$/.test(path)
   const search=(init?.method??'GET')==='GET'&&path.startsWith('/search?q=')
   if (!token || (!search && !download && !write &&`)
 // Mark only an actually visible conversation. A read on another device is
@@ -407,21 +433,39 @@ function MemberControls({room,members}:{room:string;members:string[]}){
 }
 export function ChatPane() {`)
 update('desktop/ChatPane.tsx','{c?.title}</header>',`{c?.title}{c && !deReadonly && (c as {canManageMembers?:boolean}).canManageMembers && <MemberControls key={c.id} room={c.id} members={c.members}/>}</header>`)
-update('desktop/ChatPane.tsx','const uploaded = await api.uploadFile(item.file)',String.raw`const file=item.file
-      if(!/\.(txt|md|csv|tsv)$/i.test(file.name)||file.size===0||file.size>524288)throw Error('请选择非空 UTF-8 文本文件，最大 512 KiB')
-      const bytes=new Uint8Array(await file.arrayBuffer())
-      if(bytes.includes(0))throw Error('文件不是纯文本')
-      try{new TextDecoder('utf-8',{fatal:true}).decode(bytes)}catch{throw Error('请将文件另存为 UTF-8')}
-      let binary=''
-      for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192))
-      const uploaded={name:file.name,kind:'file' as const,size:file.size,mime:'text/plain',url:'data:text/plain;base64,'+btoa(binary)}`)
-update('desktop/ChatPane.tsx',"item.state === 'ready' && item.attachment ? [item.attachment]", "item.state === 'ready' && item.attachment && !item.attachment.url.startsWith('data:') ? [item.attachment]")
-update('desktop/ChatPane.tsx','    const selection = checkRuntimeSelection(current, files)',`    if(current.length+files.length>1){window.alert('每条消息只能附带一个文件');return}
-    const selection = checkRuntimeSelection(current, files)`)
+// DE chat has one non-empty file per message; no upstream MIME or byte quota.
+transform('../shared/attachments.ts','2acaa317b23c69661b525bc1',keep=>keep(1).replaceAll('25 * 1024 * 1024','Number.POSITIVE_INFINITY'))
+transform('lib/composerAttachments.ts','14b15c8c308aebfc6d6b3526',keep=>[
+  keep(1,1),keep(3,4),keep(6,18),'  readonly progress?: number',keep(19,82),
+  "  if(current.length+incoming.length>1)return {ok:false,error:'每条消息只能附带一个文件'}",
+  "  if(incoming.some(item=>!item.size))return {ok:false,error:'请选择非空文件'}",keep(94)
+].join('\n'))
+fs.copyFileSync(new URL('./chat-files.ts',import.meta.url),path.join(root,'src/lib/chat-files.ts'))
+update('desktop/ChatPane.tsx','  const upload = async',`  const controllers=useRef(new Map<string,AbortController>())
+  useEffect(()=>{const pending=controllers.current;return ()=>pending.forEach(c=>c.abort())},[])
+  const upload = async`)
+update('desktop/ChatPane.tsx','    if (!item.file) return',`    if (!item.file) return
+    const controller=new AbortController()
+    controllers.current.set(item.id,controller)`)
+update('desktop/ChatPane.tsx',"import {useAuth as useDEAuth}","import {prepareFile} from '@/lib/chat-files'\nimport {useAuth as useDEAuth}")
+update('desktop/ChatPane.tsx','const uploaded = await api.uploadFile(item.file)',`const uploaded=await prepareFile(convoId,item.file,progress=>{
+        setAttachmentsByScope(prev=>({...prev,[targetScope]:(prev[targetScope]??[]).map(row=>row.id===item.id?{...row,progress}:row)}))
+      },controller.signal)`)
+update('desktop/ChatPane.tsx','    }\n  }\n\n  const addFiles =',`    } finally { controllers.current.delete(item.id) }
+  }
+
+  const addFiles =`)
+update('desktop/ChatPane.tsx','  const removeAttachment = (id: string) => {',`  const removeAttachment = (id: string) => {
+    controllers.current.get(id)?.abort()`)
+update('desktop/ChatPane.tsx','        <ComposerAttachments items={attachments}',`        {uploading&&<small role="status" className="px-3">上传中 {attachments[0]?.progress??0}%</small>}
+        <ComposerAttachments items={attachments}`)
+update('desktop/ChatPane.tsx',"item.state === 'ready' && item.attachment ? [item.attachment]", "item.state === 'ready' && item.attachment && !/^(data:|de-upload:)/.test(item.attachment.url) ? [item.attachment]")
+update('desktop/ChatPane.tsx',"console.warn('[upload] selection rejected', selection.error)","window.alert(selection.error)")
 update('desktop/ChatPane.tsx','    if ((!v && ready.length === 0) || uploading || hasErrors) return',`    if (!v && ready.length) {window.alert('请说明如何处理附件');return}
     if (!v || uploading || hasErrors) return`)
 update('api/client.ts','attachments: attachments?.length ? attachments : undefined,',`file: attachments?.length ? (()=>{
-          const file=attachments[0],prefix='data:text/plain;base64,'
+          const file=attachments[0],prefix=file.mime==='application/octet-stream'?'data:application/octet-stream;base64,':'data:text/plain;base64,'
+          if(attachments.length===1&&/^de-upload:[a-f0-9]{32}$/.test(file.url))return {uploadId:file.url.slice('de-upload:'.length),name:file.name}
           if(attachments.length!==1||!file.url.startsWith(prefix))throw new ApiError('附件无效，请重新选择',400)
           return {name:file.name,dataBase64:file.url.slice(prefix.length)}
         })() : undefined,`)
@@ -546,5 +590,11 @@ export function WorkBadge({message}:{message:Message&{workState?:State}}){
   return <small role="status" data-work={value} className={'block text-right text-xs '+(value==='failed'?'text-red-600':value==='completed'?'text-emerald-700':'text-ink-500')}>{labels[value]}</small>
 }
 `)
+import {knowledge} from './knowledge.mjs'
+await knowledge(root)
+update('desktop/Rail.tsx',"const tabs=",`import {Knowledge} from './Knowledge'
+const tabs=`)
+update('desktop/Rail.tsx',"tab==='消息'?children:","tab==='消息'?children:tab==='知识库'?<Knowledge/>:")
+update('desktop/Rail.tsx',"tab==='知识库'?<p>暂无已授权的知识库</p>:","")
 for (const [file,text] of changes) fs.writeFileSync(file,text)
 console.log('DE renderer:',changes.size,'sources transformed')

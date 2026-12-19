@@ -58,7 +58,7 @@ async function main(){
  if(reverse){
    const input=p.locator('.rich-input[contenteditable=true]').first()
    await input.fill('请使用 read 读取本条附件，提取订单号，用 write 创建 result.txt，内容只写订单号本身，不要换行。最后只回复文件名 result.txt。')
-   const chooser=p.waitForEvent('filechooser');await p.locator('input[aria-label=选择文本附件] + button').click()
+   const chooser=p.waitForEvent('filechooser');await p.locator('input[aria-label=选择附件] + button').click()
    await (await chooser).setFiles({name:'source.txt',mimeType:'text/plain',buffer:Buffer.from('订单号：'+marker)})
    await p.locator('main [role=listitem]').filter({hasText:'text/plain'}).last().waitFor()
    const pending=p.waitForResponse(r=>r.url().endsWith('/messages')&&r.request().method()==='POST')

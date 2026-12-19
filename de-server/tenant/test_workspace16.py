@@ -27,7 +27,7 @@ class Workspace(unittest.TestCase):
         self.status = 'running'
 
     def respond(self, url, op, data):
-        if op == 'enroll':return dict(workspace=data['tenant'])
+        if op == 'enroll':return dict(workspace=data['tenant'],renewalKey='a'*64)
         if op == 'activate':self.boot = data
         if op == 'pause':self.status = 'paused'
         if op == 'state':

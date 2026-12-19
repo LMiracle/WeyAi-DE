@@ -3,6 +3,7 @@
 !dist/dsh16/libatomic.so.1
 !dist/dsh16/linux/**
 !dist/dsh16/memory/**
+!dist/dsh16/pdf/pypdf-6.21.2-py3-none-any.whl
 !de-client/runtime16/**
 !de-client/enterprise16/worker16.py
 !de-client/resident/model_bridge.py

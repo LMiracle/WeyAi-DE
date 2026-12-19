@@ -59,7 +59,10 @@ def grant16(tenant,employee,model):
     except (KeyError,OSError,ValueError,subprocess.SubprocessError):
         raise ValueError('KEY_UNAVAILABLE') from None
 
+from typing import Callable
+
 class Provision:
+    revoke_node: Callable[[dict],dict]
     def __init__(self,data):
         self.models=os.getenv('DE_LOCAL_MODELS','qwen2.5:1.5b').split(',')
         if not self.models or not set(self.models)<={'qwen2.5:1.5b','qwen3:4b'}:raise ValueError('MODEL_CONFIG')
@@ -86,7 +89,7 @@ class Provision:
 
     def workspace_models(self,tenant):
         models=set(self.legacy_workspace_models(tenant))
-        if self.provider.route() and self.catalog and self.fleet.slots:models.add(WEY_MODEL)
+        if self.provider.route() and self.catalog and (self.fleet.slots or hasattr(self,'allocate_node')):models.add(WEY_MODEL)
         elif os.getenv('DE_WEYTOKEN_URL'):models.discard(WEY_MODEL)
         return sorted(models)
 
@@ -131,6 +134,9 @@ class Provision:
             key = employee['id']
             slot = self.fleet.get(tenant,key)
             try:
+                if slot['profile'].get('nodeId'):
+                    self.submit_node(slot,'pause',{})
+                    failures.append(key);continue
                 if slot['status']=='running':self.interrupt_shell(slot)
                 live = post(slot['url'],'state',{})
                 if live['status'] in ('idle','retired') and slot['status']=='pending':
@@ -151,6 +157,9 @@ class Provision:
             return [dict(row,profile=json.loads(row['profile'])) for row in db.execute("SELECT * FROM slots WHERE modelGrant='pending' AND status!='retired'")]
 
     def finish_revoke(self,slot):
+        if slot['profile'].get('nodeId'):
+            if not hasattr(self,'revoke_node'):raise ValueError('NODE_DISABLED')
+            return self.revoke_node(slot)
         self.interrupt_shell(slot)
         self.check(slot)
         post(slot['url'],'pause',{})
@@ -166,6 +175,7 @@ class Provision:
         route=self.route(t)
         for p in route['employees']:
             slot=self.fleet.get(t,p['id'])
+            if slot['profile'].get('nodeId'):continue
             self.check(slot)
             post(slot['url'],'route',route)
 
@@ -188,6 +198,9 @@ class Provision:
         if actor['role']!='admin':raise ValueError('FORBIDDEN')
         t=actor['tenant'];im=os.environ['DE_IM_URL'];fleet=self.fleet
         if op=='onboard':
+            node=body.pop('nodeId',None)
+            request_id=body.pop('requestId',None)
+            if (node is None)!=(request_id is None):raise ValueError('INVALID_REQUEST')
             expected_url=body.pop('expectedBaseUrl',None)
             supplied='apiKey' in body
             api_key=body.pop('apiKey',None)
@@ -219,6 +232,23 @@ class Provision:
             if not any(m['id']==owner and m['active'] for m in directory['members']):raise ValueError('NOT_FOUND')
             profile={k:text(v,48 if k in ('name','role') else 1000,k in ('name','role')).strip() for k,v in body.items() if k not in ('owner','limit','unitFen','budgetFen','inputRate','outputRate')}
             profile.update(rates,plugins=plugins,unitFen=unit,budgetFen=budget)
+            if node is not None:
+                if not all(type(v) is str and re.fullmatch('[0-9a-f]{32}',v) for v in (node,request_id)):
+                    raise ValueError('INVALID_REQUEST')
+                if ((model.startswith('openai/') or workspace) and not wey) or 'tool-bash' in plugins:raise ValueError('NODE_MODEL_UNAVAILABLE')
+                if wey:
+                    from provider16 import recipient
+                    profile.update(nodeRecipient=recipient(node),weyEndpoint=self.provider.route())
+                    if expected_url!=profile['weyEndpoint'] and (expected_url is not None or self.provider.managed()):raise ValueError('STALE')
+                    if workspace:profile['dshWorkspace']=True
+                if not hasattr(self,'allocate_node'):raise ValueError('NODE_DISABLED')
+                profile.update(nodeId=node,requestId=request_id,imageId=self.allocate_node(t,node))
+                with fleet.transaction() as db:
+                    prev=db.execute('SELECT * FROM slots WHERE tenant=? AND url=?',(t,'node:'+node+':'+request_id)).fetchone()
+                if prev:
+                    if json.loads(prev['profile'])!=profile or prev['owner']!=owner:raise ValueError('REQUEST_CONFLICT')
+                    if wey and not self.provider.match_key(t,prev['id'],profile['weyEndpoint'],api_key):raise ValueError('REQUEST_CONFLICT')
+                    return dict(id=prev['id'],status=prev['status'])
             if any(x['name']==profile['name'] and x['status']!='retired' for x in fleet.list(t)):raise ValueError('NAME_IN_USE')
             eligible=self.eligible(t,profile['modelName'])
             if wey:
@@ -235,6 +265,21 @@ class Provision:
             if set(body)!=({'id','revision','packet'} if op=='installSkill' else {'id','revision','skill'} if op=='switchSkill' else {'id','revision'} if op=='rotateKey' else {'id'}):raise ValueError('INVALID_REQUEST')
             key=ident(body['id'])
         slot=fleet.get(t,key);url=slot['url'];before=slot['status']
+        node=slot['profile'].get('nodeId')
+        if node:
+            if not hasattr(self,'submit_node'):raise ValueError('NODE_DISABLED')
+            if op=='revokeModel':return self.finish_revoke(slot)
+            if op=='grantModel':
+                if before!='paused' or slot['modelGrant']!='revoked':raise ValueError('STALE')
+                if not any(m['id']==slot['owner'] and m['active'] for m in directory['members']):raise ValueError('FORBIDDEN')
+                fleet.model(t,key,'granted')
+                return dict(modelGrant='granted',status='paused')
+            if op in ('pause','resume'):
+                if op=='resume' and (slot['modelGrant']!='granted' or not any(m['id']==slot['owner'] and m['active'] for m in directory['members'])):raise ValueError('FORBIDDEN')
+                if before!=('running' if op=='pause' else 'paused'):raise ValueError('STALE')
+                return self.submit_node(slot,op,{})
+            if op not in ('onboard','retry'):raise ValueError('NODE_OPERATION_UNAVAILABLE')
+            if self.allocate_node(t,node)!=slot['profile']['imageId']:raise ValueError('NODE_IMAGE_DRIFT')
         workspace=slot['profile'].get('dshWorkspace',False)
         if op in ('switchSkill','installSkill'):
             profile=slot['profile'];skill=body.get('skill','');revision=body['revision']
@@ -259,19 +304,20 @@ class Provision:
             return dict(status='paused',plugins=plugins,skillRevision=revision+1)
         wey='weyEndpoint' in slot['profile']
         if wey and op in ('onboard','retry','resume','grantModel','rotateKey'):
-            if (op=='rotateKey' or not self.catalog or url not in fleet.slots or
+            if (op=='rotateKey' or not self.catalog or (not node and url not in fleet.slots) or
                 slot['profile'].get('modelName')!=WEY_MODEL or slot['profile'].get('plugins')!=sorted(BASE_PLUGINS)):
                 raise ValueError('MODEL_DENIED')
             sealed=self.provider.grant(t,key,slot['profile']['weyEndpoint'])
+            if node:sealed=self.provider.node_grant(t,key,slot['profile'],sealed)
         elif workspace and op in ('onboard','retry','resume','grantModel','rotateKey'):
             if op=='rotateKey' or url!=self.workspace_slot(t,slot['profile']):raise ValueError('WORKSPACE_DENIED')
         if op in ('onboard','retry'):
             if before!='pending':raise ValueError('STALE')
             p=slot['profile'].copy();owner=slot['owner']
-            for field in ('inputRate','outputRate'):p.pop(field,None)
+            for field in ('inputRate','outputRate','nodeId','requestId','imageId','nodeRecipient'):p.pop(field,None)
             model=p.pop('modelName','qwen2.5:1.5b')
             unit,budget=p.pop('unitFen',0),p.pop('budgetFen',0)
-            if not wey and (url not in self.eligible(t,model) or model not in self.models+self.remote_models(t)):raise ValueError('MODEL_DENIED')
+            if not wey and ((not node and url not in self.eligible(t,model)) or model not in self.models+self.remote_models(t)):raise ValueError('MODEL_DENIED')
             if not any(m['id']==owner and m['active'] for m in directory['members']):raise ValueError('NOT_FOUND')
             extras={}
             if 'plugins' in p:extras['plugins']=p.pop('plugins')
@@ -284,11 +330,13 @@ class Provision:
                 if not extras.get('sealedGrant'):raise ValueError('KEY_UNAVAILABLE')
                 extras['dshWorkspace']=p.pop('dshWorkspace')
                 p.pop('workspaceEndpoint',None)
-            binding=post(im,'enroll',dict(tenant=t,employee=key,name=p['name'],role=p['role'],owner=owner))
-            if binding.get('workspace')!=t or {'plugins','sealedGrant','dshWorkspace','weyToken','weyEndpoint','apiKey','fingerprint'} & binding.keys():raise ValueError('BINDING')
+            binding=post(im,'enroll',dict(tenant=t,employee=key,name=p['name'],role=p['role'],owner=owner,resident=True))
+            if not re.fullmatch('[a-f0-9]{64}',binding.get('renewalKey','')) or binding.get('workspace')!=t or {'plugins','sealedGrant','dshWorkspace','weyToken','weyEndpoint','apiKey','fingerprint'} & binding.keys():raise ValueError('BINDING')
             route=self.route(t);route['employees'].append(dict(id=key,name=p['name'],role=p['role']))
             route['contact']=route['contact'] or key
-            post(url,'activate',dict(binding,**extras,tenant=t,employee=key,owner=owner,profile=p,modelName=model,unitFen=unit,budgetFen=budget,expires=int(time.time())+86400,**route))
+            boot=dict(binding,**extras,tenant=t,employee=key,owner=owner,profile=p,modelName=model,unitFen=unit,budgetFen=budget,expires=None,**route)
+            if node:return self.submit_node(slot,'activate',boot)
+            post(url,'activate',boot)
             after='running'
         else:
             if before not in ('running','paused'):raise ValueError('STALE')
@@ -317,7 +365,7 @@ class Provision:
                 fleet.model(t,key,'granted')
                 return dict(modelGrant='granted',status='paused')
             if op=='inspect':
-                public={k:v for k,v in live.items() if k not in ('apiKey','fingerprint','sealedGrant','keyPin','token','boot')}
+                public={k:v for k,v in live.items() if k not in ('apiKey','fingerprint','sealedGrant','keyPin','token','boot','renewalKey')}
                 return dict(public,modelGrant=slot['modelGrant'],tokenPrice=price16(slot['profile'],live))
             if op=='retire':
                 post(url,'pause',{})

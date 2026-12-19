@@ -1,0 +1,7 @@
+# Long-lived deployments only. Keep ephemeral QA projects separate.
+services:
+  im: {restart: unless-stopped}
+  member: {restart: unless-stopped}
+  server: {restart: unless-stopped}
+  worker1: {restart: unless-stopped}
+  worker2: {restart: unless-stopped}

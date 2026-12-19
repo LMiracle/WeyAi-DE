@@ -1,4 +1,5 @@
 """Local HTTP protocol fixtures only; not a Cumora/Ollama integration test."""
+import base64
 import json
 import hashlib
 import sys
@@ -14,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'de-client/enterprise16'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'de-client/runtime16'))
 from worker16 import Worker, server
 
 KEY = 'test-internal-worker-key'
@@ -27,6 +29,8 @@ class Fixture(BaseHTTPRequestHandler):
         f = self.server
         assert self.headers['Authorization'] == 'Bearer runtime-secret'
         assert self.headers['X-Company-Id'] == 'workspace'
+        if self.path.startswith('/runtime/de-incoming/'):
+            self.send(f.fetch(self.path));return
         assert self.path.startswith('/runtime/de-group-events-v2/'+f.boot['group']+'/')
         data = {k: f.boot[k] for k in ('workspace','employee','computer','assignment','group')}
         data.update(next=len(f.events))
@@ -48,6 +52,8 @@ class Fixture(BaseHTTPRequestHandler):
             self.send(dict(model=data['model'],message=dict(content=f.answers.pop(0) if hasattr(f,'answers') else getattr(f,'answer','结果')), done=True, **getattr(f,'counts',{}))); return
         assert self.headers['Authorization'] == 'Bearer runtime-secret'
         assert self.headers['X-Company-Id'] == 'workspace'
+        if self.path == '/runtime/de-work':
+            self.send(dict(ok=True));return
         if self.path == '/runtime/cli':
             args = data['argv']
             if args == ['messages','direct','--json']:
@@ -87,6 +93,75 @@ class Tests(unittest.TestCase):
     def open(self): self.w = Worker(self.root,self.env)
     def close(self): self.w.close()
     def cmd(self, op, **body): return self.w.command(op,body)
+
+    def test_recovery_checkpoint(self):
+        self.cmd('activate',**self.boot)
+        self.cmd('pause')
+        live=self.cmd('state')
+        self.assertEqual(live['recoveryCheckpoint'],dict(schema=1,directCursor=0,groupCursor=0,claims=0,missing=0))
+        self.assertNotIn(self.boot['token'],json.dumps(live))
+        self.close();self.open()
+        self.assertEqual(self.cmd('state')['recoveryCheckpoint'],live['recoveryCheckpoint'])
+
+    def test_transfer_keeps_backlog(self):
+        from unittest.mock import patch
+        self.close();self.env['DE_NODE_ID']='nodeB';self.open()
+        boot=dict(self.boot,expires=None,renewalKey='a'*64,nativeOwner=self.boot['owner'])
+        self.cmd('activate',**boot)
+        move={k:boot[k] for k in ('tenant','employee','owner','nativeOwner','workspace','group','direct','computer','token')}
+        move.update(previousAssignment='a1',assignment='a2',targetNode='nodeB',requestId='d'*32,renewalKey='b'*64)
+        with self.assertRaises(ValueError):self.cmd('takeover',**move)
+        self.cmd('pause');self.f.events.append({})
+        for field in ('previousAssignment','owner','targetNode','direct'):
+            with self.assertRaises(ValueError):self.cmd('takeover',**dict(move,**{field:'unrelated'}))
+        with self.assertRaises(ValueError):self.cmd('takeover',**move)
+        self.assertEqual(self.w.meta['boot']['assignment'],'a1')
+        self.f.boot['assignment']='a2'
+        with patch.object(self.w.direct,'skip',side_effect=AssertionError('backlog skipped')):
+            r=self.cmd('takeover',**move);self.assertEqual(r['status'],'running')
+            self.assertEqual(r['recoveryCheckpoint']['groupCursor'],0)
+            self.assertEqual(self.w.peer.turn.binding['assignment'],'a2')
+            self.assertEqual(self.cmd('takeover',**move)['status'],'running')
+        self.close();self.open();self.assertEqual(self.w.meta['boot']['assignment'],'a2')
+        self.cmd('pause')
+        with self.assertRaises(ValueError):self.cmd('takeover',**move)
+        self.assertEqual(self.cmd('state')['status'],'paused')
+
+    def test_resident(self):
+        from unittest.mock import patch
+        self.boot=dict(self.boot,nativeOwner=self.boot['owner'],expires=None,renewalKey='a'*64)
+        self.cmd('activate',**self.boot)
+        self.close();self.open()
+        before=self.w.direct.cursor
+        with patch('worker16.time.time',return_value=time.time()+172800):
+            self.w.expire();self.w.host._check(self.w.host.generation)
+            self.assertTrue(self.cmd('state')['resident'])
+        with patch.object(self.w.im,'request',side_effect=ConnectionError()):
+            with self.assertRaises(ConnectionError):self.w.renew_runtime()
+        original=self.w.im.request
+        def renew(path,*a,**kw):
+            if path=='/runtime-renew':return {'token':'runtime-secret'}
+            return original(path,*a,**kw)
+        with patch.object(self.w.im,'request',side_effect=renew):self.w.renew_runtime()
+        self.assertEqual(self.w.direct.cursor,before)
+        self.cmd('pause')
+        with self.assertRaises(ValueError):self.w.renew_runtime()
+        self.assertEqual(self.cmd('state')['status'],'paused')
+
+    def test_runtime_refresh(self):
+        from unittest.mock import patch
+        self.boot.update(nativeOwner=self.boot['owner'])
+        self.cmd('activate',**self.boot)
+        binding={k:self.boot[k] for k in ('tenant','employee','owner','workspace','nativeOwner','group','direct','computer','assignment','token')}
+        self.w.host.pause(); self.w.save(status='fault',runtimeFault=True)
+        self.close(); self.open()
+        self.assertTrue(self.cmd('state')['runtimeRefreshDue'])
+        with self.assertRaises(ValueError):self.cmd('refreshRuntime',**dict(binding,assignment='other'))
+        with patch.object(self.w.direct,'skip',side_effect=AssertionError('lost backlog')):
+            self.assertEqual(self.cmd('refreshRuntime',**binding)['status'],'running')
+        self.assertEqual(self.w.meta['boot']['expires'],self.boot['expires'])
+        self.cmd('pause')
+        with self.assertRaises(ValueError):self.cmd('refreshRuntime',**binding)
 
     def test_rotate_key(self):
         self.close()
@@ -337,6 +412,56 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.w.host.bridge.activity()['tools'][0]['tool'],'totals')
         self.w.host.workspace.path('m-order.csv').write_bytes(b'changed')
         with self.assertRaisesRegex(ValueError,'FILE_CHANGED'):self.w.direct.saved('订单.csv')
+
+    def test_stream_attachment(self):
+        self.cmd('activate',**self.boot)
+        self.w.host.dsh_workspace=True
+        raw=b'a'*(5*1048576)+b'end'
+        paths=[]
+        def fetch(path):
+            paths.append(path)
+            meta=dict(mid='m-large',name='大文件.txt')
+            if '?' not in path:return dict(meta,size=len(raw),sha256=hashlib.sha256(raw).hexdigest())
+            self.assertFalse(self.w.host.workspace.path('m-large.txt').exists())
+            offset=int(path.split('=')[1])
+            return dict(meta,data=base64.b64encode(raw[offset:offset+1048576]).decode())
+        self.f.fetch=fetch
+        self.assertEqual(self.w.direct.files('incoming','m-large'),'m-large.txt')
+        self.assertEqual(paths,['/runtime/de-incoming/m-large']+['/runtime/de-incoming/m-large?offset='+str(i) for i in range(0,len(raw),1048576)])
+        self.assertEqual(self.w.direct.saved('大文件.txt'),('m-large.txt',raw))
+
+    def test_stream_failure_cleanup(self):
+        self.cmd('activate',**self.boot)
+        peer=self.w.direct
+        meta=dict(mid='m-bad',name='bad.txt')
+        for chunk in [dict(data=''),dict(data='!!'),dict(data='eHg='),dict(data='eA==',mid='m-other'),dict(data='eA==',name='other.txt'),dict(data='eA==')]:
+            peer.peer._api=lambda path:dict(meta,**chunk) if '?' in path else dict(meta,size=1,sha256='0'*64)
+            with self.assertRaises(ValueError):peer.files('incoming','m-bad')
+            self.assertEqual(self.w.host.workspace.names(),[])
+            with peer.db() as db:self.assertEqual(db.execute('SELECT count(*) FROM received16').fetchone()[0],0)
+        self.w.host.workspace.write('m-bad.txt',b'original')
+        peer.peer._api=lambda path:dict(meta,data='eA==')
+        with self.assertRaises(FileExistsError):peer.files('incoming','m-bad')
+        self.assertEqual(self.w.host.workspace.read('m-bad.txt'),b'original')
+
+    def test_stored_over_parse_limit(self):
+        from attachment20 import MAX_FILE
+        self.cmd('activate',**self.boot)
+        self.w.host.dsh_workspace=True
+        raw=b'a'*MAX_FILE+b'end'
+        meta=dict(mid='m-big',name='big.txt')
+        def fetch(path):
+            if '?' not in path:return dict(meta,size=len(raw),sha256=hashlib.sha256(raw).hexdigest())
+            offset=int(path.split('=')[1])
+            return dict(meta,data=base64.b64encode(raw[offset:offset+1048576]).decode())
+        self.f.fetch=fetch
+        self.f.rows.append(dict(id='m-big',sequence=1,author_id='A-owner',kind='text',body='[附件]'))
+        self.w.tick()
+        self.assertIn('已完整保存',self.f.rows[-1]['body'])
+        self.assertIn('解析',self.f.rows[-1]['body'])
+        self.assertEqual(self.w.host.workspace.read('m-big.txt'),raw)
+        with self.assertRaisesRegex(ValueError,'ATTACHMENT_SIZE'):self.w.direct.saved('big.txt')
+        self.assertFalse(self.f.calls)
 
     def test_incoming_csv(self):
         from worker16 import analyze_file

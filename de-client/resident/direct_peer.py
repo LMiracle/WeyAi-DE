@@ -89,7 +89,17 @@ class Direct:
                     if r.get('attachment') or r.get('attachments') or r['body']=='[附件]':job['files']=self.files('incoming',mid)
                     answer=h.respond(job)['text'].strip();h.last_error=None
                 except Exception as exc:
-                    h.last_error=code(exc);answer='本次处理未完成：'+h.last_error
+                    h.last_error=code(exc)
+                    answer={
+                        'ATTACHMENT_UNSUPPORTED':'已收到附件，但我目前无法读取这种格式。请转换为 DOCX、XLSX、PPTX、文本型 PDF 或 UTF-8 文本后重发。',
+                        'ATTACHMENT_INVALID':'已收到附件，但文件损坏、加密或格式与扩展名不符，无法读取。请检查后重发。',
+                        'ATTACHMENT_LOCKED':'已收到附件，但文件受密码保护。请提供允许读取的未加密副本。',
+                        'ATTACHMENT_NO_TEXT':'已收到附件，但没有提取到可读文字。扫描件请先做文字识别。',
+                        'ATTACHMENT_COMPLEX':'已收到附件，但展开后内容过大或解析超时，请拆分后重发。',
+                        'ATTACHMENT_SIZE':'附件原件已完整保存到工作区，但文件过大，无法直接解析。请拆分后重发需要分析的部分。',
+                        'ATTACHMENT_TRANSFER':'附件传输不完整或校验失败，未保存。请重新发送。',
+                        'LOCAL_ATTACHMENTS_ONLY':'已收到附件，但我还没有处理工作区文件的权限。',
+                    }.get(h.last_error,'本次处理未完成：'+h.last_error)
                 h._check(epoch)
                 require(answer and not answer.startswith('--as') and not re.search(r'</?(tool_call|function_call)>',answer,re.I),'DM_BODY')
                 effect,=self.cli('reply',self.room,'--quote',mid,'--',answer)['sideEffects']

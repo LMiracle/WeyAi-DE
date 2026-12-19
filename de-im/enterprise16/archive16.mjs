@@ -1,6 +1,6 @@
 // Local operator only. No HTTP restore endpoint or writes to the live stream.
 import pg from 'pg'
-import fs from 'node:fs'
+import {readAttachment} from './attachments.mjs'
 import {createHash} from 'node:crypto'
 const [op,t]=process.argv.slice(2)
 function check(ok){if(!ok)throw Error('INVALID_ARCHIVE')}
@@ -25,10 +25,7 @@ try{
       for(const row of rows){
         row.files=[]
         for(const f of row.attachments??[]){
-          check(/^attachments\/[a-f0-9]{32}\.[a-z0-9]{1,12}$/.test(f.key)&&f.url==='/uploads/'+f.key&&f.size>0&&f.size<=2097152)
-          const path='/state/app/uploads/'+f.key
-          check(fs.lstatSync(path).isFile() && fs.realpathSync(path)===path)
-          const bytes=fs.readFileSync(path);check(bytes.length===f.size)
+          const bytes=await readAttachment(f)
           row.files.push({name:f.name,data:bytes.toString('base64')})
         }
         delete row.attachments;size+=Buffer.byteLength(JSON.stringify(row));check(size<=64*1024*1024)

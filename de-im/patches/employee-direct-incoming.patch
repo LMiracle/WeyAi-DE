@@ -1,12 +1,17 @@
 --- a/server/src/agents/runtime/server.ts
 +++ b/server/src/agents/runtime/server.ts
-@@ -148,1 +148,24 @@
+@@ -148,1 +148,28 @@
 +// Only the assigned agent may fetch a current owner's original direct attachment.
 +runtimeRouter.get('/de-incoming/:mid', withAgent(async (c, req, res) => {
 +  const mid=req.params.mid
++  if(req.headers['x-company-id']!==undefined&&req.headers['x-company-id']!==c.companyId)return res.sendStatus(403)
 +  if(typeof mid!=='string'||!/^m-[A-Za-z0-9_-]{1,126}$/.test(mid))return res.status(404).json({error:'NOT_FOUND'})
 +  const result=await pool.query(`SELECT m.attachments FROM de16_agents a
 +    JOIN de16_people o ON o.tenant=a.tenant AND o.member=a.owner AND o.active
++    JOIN company_members h ON h.company_id=o.tenant AND h.user_id=o.uid
++    JOIN users u ON u.id=o.uid AND u.deleted_at IS NULL
++    JOIN participants owner ON owner.company_id=o.tenant AND owner.id=o.uid AND owner.kind='human' AND owner.departed_at IS NULL
++    JOIN conversation_members om ON om.company_id=a.tenant AND om.conversation_id=a.direct AND om.participant_id=o.uid
 +    JOIN participants p ON p.company_id=a.tenant AND p.id=a.employee AND p.departed_at IS NULL
 +    JOIN computers d ON d.company_id=a.tenant AND d.id=p.computer_id AND d.revoked_at IS NULL
 +    JOIN conversation_members cm ON cm.company_id=a.tenant AND cm.conversation_id=a.direct AND cm.participant_id=p.id
@@ -16,12 +21,9 @@
 +      AND (m.delivery_recipient_id IS NULL OR m.delivery_recipient_id=p.id)`,
 +    [c.companyId,c.sub,c.computerId,c.assignmentId,mid])
 +  const files=result.rows[0]?.attachments, f=files?.[0]
-+  if(!Array.isArray(files)||files.length!==1||!/^attachments\/[a-f0-9]{32}\.[a-z0-9]{1,12}$/.test(f?.key)||f.url!=='/uploads/'+f.key)return res.status(404).json({error:'NOT_FOUND'})
-+  if(f.size>524288)return res.sendStatus(413)
-+  const fs=await import('node:fs/promises')
-+  const bytes=await fs.readFile('/state/app/uploads/'+f.key)
-+  if(bytes.length!==f.size)return res.sendStatus(409)
++  if(!Array.isArray(files)||files.length!==1)return res.status(404).json({error:'NOT_FOUND'})
++  const {runtimeAttachment}=await import('/app/attachments.mjs')
 +  res.setHeader('Cache-Control','no-store')
-+  res.json({mid,name:f.name,data:bytes.toString('base64')})
++  try{res.json(await runtimeAttachment(f,mid,req.query.offset))}catch(e:any){return res.sendStatus(e.http??404)}
 +}))
  runtimeRouter.get('/wake-stream', withAgent(async (c, _req, res) => {

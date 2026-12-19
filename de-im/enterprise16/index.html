@@ -215,7 +215,7 @@ dialog::backdrop{background:#20385555}dialog p,dialog select,dialog textarea{mar
     <p class="banner" role="alert" id="hint"></p>
     <form id="send" class="composer">
       <div class="tools" hidden>
-        <input id="attachment" type="file" accept=".txt,.md,.csv,.tsv,.xlsx" hidden>
+        <input id="attachment" type="file" hidden>
         <button type="button" class="icon" id="pick" aria-label="添加附件"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 13 6-6a3 3 0 0 1 4 4L9 21a5 5 0 0 1-7-7L13 3"/></svg></button>
         <small id="filename"></small><button type="button" id="remove" class="icon" aria-label="移除附件" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </div>
@@ -441,7 +441,7 @@ $('#copy').onsubmit=async e=>{
 }
 $('#share').oncancel=e=>{if($('#confirm').disabled)e.preventDefault()}
 function fileLabel(){
-  $('#filename').textContent=attachment.files[0]?.name||'Excel 或 UTF-8 文本 · 最大 512 KiB'
+  $('#filename').textContent=attachment.files[0]?.name||'文件 · 最大 5 MiB'
   $('#remove').hidden=!attachment.files.length
 }
 $('#pick').onclick=()=>attachment.click()
@@ -462,10 +462,10 @@ $('#send').onsubmit=async e=>{
     const body={employee,text}
     if(file){
       if(!employee)throw Error('请先切换到员工私聊')
-      if(!file.size||file.size>524288||!/[.](csv|tsv|txt|md|xlsx)$/i.test(file.name))throw Error('请选择非空 Excel 或 UTF-8 文本，最大 512 KiB')
+      if(!file.size||file.size>5*1024*1024)throw Error('请选择非空文件，最大 5 MiB')
       const bytes=new Uint8Array(await file.arrayBuffer());let raw=''
       for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192))
-      body.file={name:file.name,mime:file.type||'application/octet-stream',dataBase64:btoa(raw)}
+      body.file={name:file.name,mime:'application/octet-stream',dataBase64:btoa(raw)}
     }
     if(current!==generation)return
     await api('send',body)

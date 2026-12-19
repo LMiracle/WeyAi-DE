@@ -5,6 +5,14 @@ import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 const dir=path.resolve(process.argv[2]), origin=process.argv[3]||'http://127.0.0.1:18772'
 if(!/^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?$/.test(origin)&&!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))throw Error('DE_ORIGIN')
+const unified=origin==='https://profile.invalid'
+let profileKey
+if(unified){
+  const crypto=await import('node:crypto')
+  const key=crypto.createPublicKey(fs.readFileSync(process.argv[4]))
+  if(key.asymmetricKeyType!=='ed25519')throw Error('PROFILE_KEY_TYPE')
+  profileKey=key.export({format:'pem',type:'spki'})
+}
 const file=p=>path.join(dir,p),read=p=>fs.readFileSync(file(p),'utf8'),write=(p,s)=>fs.writeFileSync(file(p),s)
 const lock=JSON.parse(fs.readFileSync(new URL('../upstream.lock.json',import.meta.url)))
 if(createHash('sha256').update(fs.readFileSync(file('package-lock.json'))).digest('hex')!==lock.packageLockSha256)throw Error('LOCK_DRIFT')
@@ -45,9 +53,17 @@ swap("  mainWindow.once('ready-to-show', () => {",`  mainWindow.webContents.on('
 swap("ipcMain.on('notification:push', (_event, payload) => {",`ipcMain.on('notification:push', (_event, payload) => {
   if(!mainWindow || mainWindow.isDestroyed() || _event.sender !== mainWindow.webContents)return`)
 m=m.replaceAll('Open Cumora','打开微元').replaceAll('Hide Window','隐藏窗口').replaceAll('Quit Cumora','退出微元').replaceAll('Cumora v','微元 v').replaceAll('退出 Cumora','退出微元').replaceAll('关于 Cumora','关于微元')
+if(unified){
+  fs.copyFileSync(new URL('./origin.cjs',import.meta.url),file('electron/origin.cjs'))
+  swap(`require('./de-auth.cjs').register(require('electron'),${JSON.stringify(origin)},clearNotifications)`, `const deProfiles=require('./origin.cjs').setup(require('electron'),require('node:crypto').createPublicKey(${JSON.stringify(profileKey)}),clearNotifications)
+require('./de-auth.cjs').register(require('electron'),deProfiles.origin,clearNotifications)`)
+  swap('return await net.fetch(pathToFileURL(file).toString())',`const response=await net.fetch(pathToFileURL(file).toString());return path.basename(file)==='index.html'?deProfiles.document(response):response`)
+}
 write('electron/main.cjs',m)
 write('electron/preload.cjs',read('electron/preload.cjs')+`
 contextBridge.exposeInMainWorld('deIM',{
+ ${unified?`profile:ipcRenderer.sendSync('de:profile'),importProfile:raw=>ipcRenderer.invoke('de:profile-import',raw),`:''}
+ knowledge:args=>ipcRenderer.invoke('de:knowledge',args),
  cancel:()=>ipcRenderer.invoke('de:cancel'),start:()=>ipcRenderer.invoke('de:start'),poll:nonce=>ipcRenderer.invoke('de:poll',nonce),logout:token=>ipcRenderer.invoke('de:logout',token)
 })\n`)
 fs.copyFileSync(new URL('./auth.cjs',import.meta.url),file('electron/de-auth.cjs'))

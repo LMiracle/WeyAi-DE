@@ -1,6 +1,7 @@
 // Private DE gateway listener. Do not mount the general Cumora router here.
 import express from 'express'
-import {constants,promises as fs} from 'node:fs'
+import {initUploads,receive,publish} from './chunks.mjs'
+import {decodeUpload,readAttachment} from './attachments.mjs'
 import {createServer} from 'node:http'
 import {once} from 'node:events'
 import {createHmac,randomBytes,timingSafeEqual} from 'node:crypto'
@@ -9,6 +10,7 @@ import {sub,CH_MESSAGE_NEW} from './server/src/redis.js'
 import {resolveWsEventRecipientUserIds} from './server/src/ws.js'
 
 export async function startMemberApi({runtime,ssoKey,query,one,human,group,serialize,need,readonly}){
+  await initUploads()
   const app=express(),server=createServer(app)
   // Explicit allowlist: existing unrelated Cumora groups stay inaccessible.
   await query(`CREATE TABLE IF NOT EXISTS de_human_groups(
@@ -73,7 +75,12 @@ export async function startMemberApi({runtime,ssoKey,query,one,human,group,seria
       return {participants:[],rooms:safe(result.rooms),groups:safe(result.groups),
         messages:result.messages.filter(m=>allowed.has(m.conversationId))}
     }
-    const fileRoute=key.match(/^GET \/api\/conversations\/([\w.-]{1,128})\/messages\/(m-[\w-]{1,126})\/files\/(0|[1-9]|1[0-5])$/)
+    const upload=key.match(/^POST \/api\/conversations\/([\w.-]{1,128})\/uploads(?:\/([a-f0-9]{32}))?$/)
+    if(upload){
+      const access=(await rooms(p)).get(upload[1]);need(access,404);need(!readonly&&!access.retired,403)
+      return receive(p,upload[1],upload[2],b)
+    }
+    const fileRoute=key.match(/^GET \/api\/conversations\/([\w.-]{1,128})\/messages\/(m-[\w-]{1,126})\/files\/(0|[1-9]|1[0-5])(?:\?offset=(\d+))?$/)
     if(fileRoute){
       const [,room,mid,slot]=fileRoute
       need((await rooms(p)).has(room),404)
@@ -81,17 +88,11 @@ export async function startMemberApi({runtime,ssoKey,query,one,human,group,seria
         CASE WHEN $4::int=0 THEN m.attachment END) AS item
         FROM messages m JOIN conversation_members cm ON cm.company_id=m.company_id
         AND cm.conversation_id=m.conversation_id AND cm.participant_id=$3
-        WHERE m.company_id=$1 AND m.conversation_id=$2 AND m.id=$5`,[p.tenant,room,p.uid,Number(slot),mid])
+        WHERE m.company_id=$1 AND m.conversation_id=$2 AND m.id=$5
+        AND (m.delivery_recipient_id IS NULL OR m.delivery_recipient_id=$3 OR m.author_id=$3)`,[p.tenant,room,p.uid,Number(slot),mid])
       const f=record?.item
-      need(f&&typeof f.key==='string'&&/^attachments\/[a-f0-9]{32}\.[a-z0-9]{1,12}$/.test(f.key)&&f.url==='/uploads/'+f.key,404)
-      need(typeof f.name==='string'&&/^[^\\/\x00-\x1f:]{1,180}\.(txt|md|csv|tsv|xlsx|pdf|png|jpe?g|webp)$/i.test(f.name),403)
-      const handle=await fs.open('/state/app/uploads/'+f.key,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK)
-      try{
-        const stat=await handle.stat()
-        need(stat.isFile()&&stat.nlink===1&&stat.size===f.size&&stat.size<=2097152,413)
-        const bytes=await handle.readFile();need(bytes.length===stat.size,502)
-        return {name:f.name,data:bytes.toString('base64')}
-      }finally{await handle.close()}
+      const bytes=await readAttachment(f,fileRoute[4]===undefined?undefined:Number(fileRoute[4]))
+      return {name:f.name,data:bytes.toString('base64')}
     }
     const membership=key.match(/^POST \/api\/conversations\/([\w.-]{1,128})\/members$/)
     if(membership){
@@ -187,7 +188,7 @@ export async function startMemberApi({runtime,ssoKey,query,one,human,group,seria
       return result
     }
     need(Object.keys(b).every(k=>['body','clientId','quotedMessageId','file','share'].includes(k)))
-    need(typeof b.body==='string'&&b.body.trim()&&Buffer.byteLength(b.body)<=4000)
+    need(typeof b.body==='string'&&(b.body.trim()||b.file)&&Buffer.byteLength(b.body)<=4000)
     need(typeof b.clientId==='string'&&/^[\w.-]{1,80}$/.test(b.clientId))
     if(b.quotedMessageId!=null){
       need(typeof b.quotedMessageId==='string'&&b.quotedMessageId.length<=128)
@@ -204,44 +205,45 @@ export async function startMemberApi({runtime,ssoKey,query,one,human,group,seria
         JOIN de16_agents src ON src.tenant=m.company_id AND src.direct=m.conversation_id AND src.employee=m.author_id
         JOIN de16_agents dst ON dst.tenant=src.tenant AND dst.direct=$5 AND dst.owner=src.owner
         WHERE src.tenant=$1 AND src.owner=$2 AND src.direct=$3 AND m.id=$4 AND m.quoted_message_id IS NOT NULL
-        AND NOT src.retired AND NOT dst.retired`,[p.tenant,p.member,source.room,source.mid,room])
+        AND (m.delivery_recipient_id IS NULL OR m.delivery_recipient_id=$6)
+        AND NOT src.retired AND NOT dst.retired`,[p.tenant,p.member,source.room,source.mid,room,p.uid])
       const f=row?.item
       need(f&&typeof f.key==='string'&&/^attachments\/[a-f0-9]{32}\.(txt|md)$/.test(f.key)&&f.url==='/uploads/'+f.key&&f.size>0&&f.size<=65536,404)
-      const fd=await fs.open('/state/app/uploads/'+f.key,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK)
-      try{
-        const st=await fd.stat();need(st.isFile()&&st.nlink===1&&st.size===f.size,409)
-        b.file={name:f.name,dataBase64:(await fd.readFile()).toString('base64')}
-      }finally{await fd.close()}
+      b.file={name:f.name,dataBase64:(await readAttachment(f)).toString('base64')}
     }
     if('file' in b){
       const f=b.file
-      need(f&&Object.keys(f).sort().join(',')==='dataBase64,name'&&typeof f.name==='string'&&
-        /^[^\\/\x00-\x1f:]{1,170}\.(txt|md|csv|tsv)$/i.test(f.name)&&f.name.trim()===f.name&&
-        typeof f.dataBase64==='string'&&f.dataBase64.length>0)
-      need(f.dataBase64.length<=699052,413)
-      const bytes=Buffer.from(f.dataBase64,'base64')
-      need(bytes.length<=524288,413)
-      need(!bytes.includes(0)&&bytes.toString('base64')===f.dataBase64&&Buffer.from(bytes.toString('utf8')).equals(bytes))
+      const chunked=f&&typeof f.uploadId==='string'
+      if(chunked)need(/^[a-f0-9]{32}$/.test(f.uploadId)&&Object.keys(f).sort().join(',')==='name,uploadId')
       // Serialized against sync and other member writes. Retry before creating a second blob.
       const prev=await one(`SELECT id,sequence,body,quoted_message_id,attachments->0 AS file FROM messages
         WHERE company_id=$1 AND conversation_id=$2 AND author_id=$3 AND client_id=$4`,[p.tenant,room,p.uid,b.clientId])
+      if(chunked){
+        if(prev){
+          need(prev.body===b.body&&prev.quoted_message_id===(b.quotedMessageId??null)&&prev.file?.name===f.name&&prev.file.key==='attachments/'+f.uploadId+'.bin',409)
+          return {id:prev.id,sequence:prev.sequence}
+        }
+        return publish(p,room,f,b.clientId,attachment=>human(p.tenant,p.uid,path,{body:b.body,clientId:b.clientId,quotedMessageId:b.quotedMessageId,attachments:[attachment]}))
+      }
+      const {bytes,mime}=decodeUpload(f)
       if(prev){
         const saved=prev.file
         need(prev.body===b.body&&prev.quoted_message_id===(b.quotedMessageId??null)&&saved?.name===f.name&&
           saved.size===bytes.length&&/^attachments\/[a-f0-9]{32}\.[a-z0-9]{1,12}$/.test(saved.key),409)
-        const handle=await fs.open('/state/app/uploads/'+saved.key,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK)
-        try{const st=await handle.stat();need(st.isFile()&&st.nlink===1&&st.size===bytes.length&&(await handle.readFile()).equals(bytes),409)}finally{await handle.close()}
+        need(saved.mime===mime&&(await readAttachment(saved)).equals(bytes),409)
         return {id:prev.id,sequence:prev.sequence}
       }
-      const mime=f.name.toLowerCase().endsWith('.csv')?'text/csv':'text/plain'
+
       const attachment=await human(p.tenant,p.uid,'uploads',{...f,mime})
       return human(p.tenant,p.uid,path,{body:b.body,clientId:b.clientId,quotedMessageId:b.quotedMessageId,attachments:[attachment]})
     }
     return human(p.tenant,p.uid,path,b)
   }
   app.disable('x-powered-by')
-  app.use((req,res,next)=>{res.set('Cache-Control','no-store');next()})
-  app.post(/^\/api\/conversations\/[\w.-]+\/messages$/,express.json({limit:'720kb',inflate:false}))
+  app.use((req,res,next)=>{res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});next()})
+  app.post(/^\/api\/conversations\/[\w.-]+\/(?:messages|uploads(?:\/[a-f0-9]{32})?)$/,async(req,res,next)=>{
+    try{await authenticate(req.headers.authorization);next()}catch(e){next(e)}
+  },express.json({limit:'7mb',inflate:false}))
   app.use(express.json({limit:'24kb',inflate:false}))
   app.use(async(req,res,next)=>{
     try{await serialize(async()=>{res.json(await route(req))})}catch(e){next(e)}

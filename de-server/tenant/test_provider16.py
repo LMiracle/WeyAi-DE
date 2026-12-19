@@ -48,7 +48,7 @@ class Provider(unittest.TestCase):
 
     def peer(self, url, op, data):
         self.assertNotIn(KEY, str(data))
-        if op == 'enroll':return dict(workspace=data['tenant'])
+        if op == 'enroll':return dict(workspace=data['tenant'],renewalKey='a'*64)
         if op == 'activate':self.boot[url] = data
         if op == 'retire':return dict(status='retired')
         if op == 'state':

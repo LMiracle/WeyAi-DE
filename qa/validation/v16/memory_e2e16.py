@@ -26,7 +26,14 @@ class Memory(Trial):
 files=list(pathlib.Path('/data/employee/dsh-state/memos').rglob('memory.db'))
 print(json.dumps(sqlite3.connect(files[0].as_uri()+'?mode=ro',uri=True).execute('select session_id,length(vec_summary),user_text from traces').fetchall() if files else []))"""))
         turn('请记住：海棠项目的验收代号是'+marker+'。请回复已记录。')
-        before=scan();print('stored',before);self.record('vector',len(before)==1 and before[0][1]==4096 and marker in before[0][2])
+        def eventually(n):
+            deadline=time.monotonic()+100
+            while True:
+                rows=scan()
+                if len(rows)>=n and all(r[1] for r in rows):return rows
+                if time.monotonic()>=deadline:raise AssertionError('MemOS capture timeout')
+                time.sleep(.5)
+        before=eventually(1);print('stored',before);self.record('vector',len(before)==1 and before[0][1]==4096 and marker in before[0][2])
         _,group=turn('海棠项目的验收代号是什么？',True)
         self.record('group',marker not in str(group) and scan()==before)
         api('pause',id=key)
@@ -34,7 +41,7 @@ print(json.dumps(sqlite3.connect(files[0].as_uri()+'?mode=ro',uri=True).execute(
         self.compose('down');self.up();api('resume',id=key)
         self.record('persisted',scan()==before)
         reply,msg=turn('海棠项目的验收代号是什么？请只回复代号。')
-        after=scan();self.record('distinct',len(after)==2 and len({x[0] for x in after})==2)
+        after=eventually(2);self.record('distinct',len(after)==2 and len({x[0] for x in after})==2)
         hits=[str(m) for m in msg if marker in str(m)]
         self.record('recall',len(hits)==1 and 'memos_context' in hits[0]);self.record('answer',marker in reply)
         self.record('retired',api('retire',id=key)['status']=='retired' and not scan())

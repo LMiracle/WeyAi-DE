@@ -199,7 +199,7 @@ try:
             if os.getenv('DE_IM_UPLOAD')=='1':
                 assert tools
                 box.fill('请使用 read 读取本条附件，提取订单号，用 write 创建 result.txt，内容只写订单号本身，不要换行。最后只回复文件名 result.txt。')
-                with p.expect_file_chooser() as picker:p.locator('input[aria-label=选择文本附件] + button').click()
+                with p.expect_file_chooser() as picker:p.locator('input[aria-label=选择附件] + button').click()
                 picker.value.set_files(dict(name='source.txt',mimeType='text/plain',buffer=('订单号：'+marker).encode()))
                 p.get_by_text('source.txt',exact=True).first.wait_for()
                 p.locator('main [role=listitem]').filter(has_text='text/plain').last.wait_for()

@@ -1,4 +1,5 @@
 import express from 'express'
+import {decodeUpload,readAttachment} from './attachments.mjs'
 import fs from 'node:fs'
 import {createHmac,createHash,randomBytes,timingSafeEqual} from 'node:crypto'
 import {once} from 'node:events'
@@ -10,6 +11,9 @@ if(!process.env.DE_INTERNAL_TOKEN?.trim()) throw Error('missing DE_INTERNAL_TOKE
 const ssoKey=process.env.DE_IM_SIGNING_KEY
 delete process.env.DE_IM_SIGNING_KEY
 const internal=hash(process.env.DE_INTERNAL_TOKEN)
+const transferKey=process.env.DE_TRANSFER_KEY
+const transferDigest=transferKey?.length>=32&&hash(transferKey)!==internal?hash(transferKey):null
+delete process.env.DE_TRANSFER_KEY
 delete process.env.DE_INTERNAL_TOKEN
 if(!fs.existsSync(secret)) fs.writeFileSync(secret,randomBytes(40).toString('hex'),{mode:0o600,flag:'wx',flush:true})
 process.env.AGENT_RUNTIME_SECRET=fs.readFileSync(secret,'utf8')
@@ -43,6 +47,10 @@ if(!(await one("SELECT to_regclass('de16_people') AS ready")).ready){
   })
 }
 await query(fs.readFileSync('/overlay/file-handoff.sql','utf8'))
+await query(`CREATE TABLE IF NOT EXISTS de23_transfers(
+  tenant text NOT NULL,employee text NOT NULL,request_id text NOT NULL,fingerprint text NOT NULL,
+  epoch text NOT NULL,target_node text NOT NULL,created_at timestamptz DEFAULT now(),
+  PRIMARY KEY(tenant,request_id), UNIQUE(tenant,employee,epoch))`)
 await query('CREATE TABLE IF NOT EXISTS de16_archive(tenant text,room text,readers text[] NOT NULL,entries jsonb NOT NULL,PRIMARY KEY(tenant,room))')
 const native=express()
 native.use('/api',api)
@@ -112,9 +120,57 @@ async function sync(t,b){
   return {ok:true,workspace:t,group:group(t)}
 }
 async function person(t,m){const p=await one('SELECT * FROM de16_people WHERE tenant=$1 AND member=$2 AND active',[t,id(m)]);need(p,403);return p}
+// A per-assignment renewal capability, never the IM device credential itself.
+function renewal(a,assignment){
+  return createHmac('sha256',a.device).update(JSON.stringify(['de-renew-v1',a.tenant,a.employee,a.owner,a.computer,assignment])).digest('hex')
+}
+async function renew(t,b,proof){
+  const k=id(b.employee)
+  const a=await one(`SELECT a.*,p.runtime_assignment_id AS assignment FROM de16_agents a
+    JOIN participants p ON p.id=a.employee AND p.company_id=a.tenant AND p.computer_id=a.computer
+    JOIN computers d ON d.id=a.computer AND d.company_id=a.tenant
+    JOIN de16_people o ON o.tenant=a.tenant AND o.member=a.owner AND o.active
+    WHERE a.tenant=$1 AND a.employee=$2 AND NOT a.retired AND a.direct IS NOT NULL
+    AND d.revoked_at IS NULL AND p.departed_at IS NULL`,[t,k])
+  need(a?.device&&a.assignment&&a.assignment===b.assignment&&a.computer===b.computer&&a.owner===b.owner&&
+    timingSafeEqual(Buffer.from(hash(proof)),Buffer.from(hash(renewal(a,a.assignment)))),403)
+  const {token}=await request(t,a.device,`agents/${k}/runtime-token`,{})
+  need(token,502);return {token}
+}
+// The control plane must quiesce the old worker before committing this fence.
+// A retry can reissue the current credentials but cannot rotate twice or revive a past epoch.
+async function transferRuntime(b){
+  need(Object.keys(b).sort().join(',')==='assignment,computer,employee,owner,requestId,targetNode,tenant')
+  const t=id(b.tenant),k=id(b.employee),owner=id(b.owner),device=id(b.computer),prior=id(b.assignment),target=id(b.targetNode)
+  need(typeof b.requestId==='string'&&/^[a-f0-9]{32}$/.test(b.requestId))
+  const fingerprint=hash(JSON.stringify([t,k,owner,device,prior,target]))
+  let next,record
+  await transaction(async q=>{
+    const a=(await q(`SELECT a.*,p.runtime_assignment_id AS epoch,o.uid AS person FROM de16_agents a
+      JOIN participants p ON p.company_id=a.tenant AND p.id=a.employee AND p.computer_id=a.computer
+      JOIN computers d ON d.id=a.computer AND d.company_id=a.tenant AND d.revoked_at IS NULL
+      JOIN de16_people o ON o.tenant=a.tenant AND o.member=a.owner AND o.active
+      WHERE a.tenant=$1 AND a.employee=$2 AND a.owner=$3 AND a.computer=$4 AND NOT a.retired
+        AND p.departed_at IS NULL AND p.kind='agent' FOR UPDATE OF a,p,d,o`,[t,k,owner,device])).rows[0]
+    need(a?.device&&a.direct,403);record=a
+    const receipt=(await q('SELECT fingerprint,epoch FROM de23_transfers WHERE tenant=$1 AND request_id=$2',[t,b.requestId])).rows[0]
+    if(receipt){need(receipt.fingerprint===fingerprint&&receipt.epoch===a.epoch,409);next=a.epoch;return}
+    need(a.epoch===prior,409)
+    const changed=await q(`UPDATE participants SET runtime_assignment_id=gen_random_uuid()::text
+      WHERE company_id=$1 AND id=$2 AND computer_id=$3 AND runtime_assignment_id=$4 RETURNING runtime_assignment_id`,[t,k,device,prior])
+    need(changed.rowCount===1,409);next=changed.rows[0].runtime_assignment_id
+    await q(`INSERT INTO de23_transfers(tenant,employee,request_id,fingerprint,epoch,target_node) VALUES($1,$2,$3,$4,$5,$6)`,[t,k,b.requestId,fingerprint,next,target])
+  })
+  // The device endpoint reads committed placement state from a separate connection.
+  const {token}=await request(t,record.device,`agents/${k}/runtime-token`,{})
+  const active=await one(`SELECT 1 FROM participants WHERE company_id=$1 AND id=$2 AND computer_id=$3 AND runtime_assignment_id=$4 AND departed_at IS NULL`,[t,k,device,next])
+  need(active&&token,409)
+  return {assignment:next,computer:device,workspace:t,direct:record.direct,group:group(t),nativeOwner:record.person,token,renewalKey:renewal(record,next)}
+}
 async function enroll(t,b){
   const k=id(b.employee),p=await person(t,b.owner)
   label(b.name);label(b.role)
+  need(!(await one('SELECT 1 FROM de23_transfers WHERE tenant=$1 AND employee=$2',[t,k])),409)
   let a=await one('SELECT * FROM de16_agents WHERE employee=$1',[k])
   if(!a){
     await transaction(async q=>{
@@ -137,7 +193,7 @@ async function enroll(t,b){
   const {token}=await request(t,a.device,`agents/${k}/runtime-token`,{})
   const row=await one(`SELECT runtime_assignment_id AS assignment FROM participants WHERE company_id=$1 AND id=$2 AND computer_id=$3 AND departed_at IS NULL`,[t,k,a.computer])
   need(token&&row?.assignment,502)
-  return {computer:a.computer,assignment:row.assignment,token,direct:a.direct,group:group(t),workspace:t,nativeOwner:p.uid}
+  return {...(b.resident===true?{renewalKey:renewal(a,row.assignment)}:{}),computer:a.computer,assignment:row.assignment,token,direct:a.direct,group:group(t),workspace:t,nativeOwner:p.uid}
 }
 async function retire(t,b){
   const k=id(b.employee),a=await one(`SELECT a.*,d.revoked_at,p.departed_at FROM de16_agents a JOIN computers d ON d.id=a.computer AND d.company_id=a.tenant
@@ -195,13 +251,12 @@ async function chat(op,p,b){
       const f=post?.attachments?.[s.index]
       need(f && /^attachments\/[a-f0-9]{32}\.(txt|md)$/.test(f.key) && f.url==='/uploads/'+f.key &&
         !/[\\/\x00-\x1f]/.test(f.name) && /\.(txt|md)$/i.test(f.name) && f.size>0 && f.size<=65536,404)
-      const bytes=await fs.promises.readFile('/state/app/uploads/'+f.key)
+      const bytes=await readAttachment(f)
       need(bytes.length===f.size && Buffer.from(bytes.toString('utf8')).equals(bytes),409)
       data.attachments=[await human(t,p.uid,'uploads',{name:f.name,mime:'text/plain',dataBase64:bytes.toString('base64')})]
     }else if(b.file){
-      const {name,mime,dataBase64}=b.file
-      need(!/[\\/\x00-\x1f]/.test(label(name))&&typeof dataBase64==='string'&&dataBase64.length>0&&dataBase64.length<=2796204&&Buffer.from(dataBase64,'base64').toString('base64')===dataBase64)
-      data.attachments=[await human(t,p.uid,'uploads',{name,mime:label(mime),dataBase64})]
+      const {mime}=decodeUpload(b.file)
+      data.attachments=[await human(t,p.uid,'uploads',{...b.file,mime})]
     }
     return {id:(await human(t,p.uid,path,data)).id}
   }
@@ -211,9 +266,8 @@ async function chat(op,p,b){
   if(op==='download'){
     need(Number.isInteger(b.index)&&b.index>=0)
     const f=rows.find(x=>x.id===b.mid)?.attachments?.[b.index]
-    need(f&&/^attachments\/[a-f0-9]{32}\.[a-z0-9]{1,12}$/.test(f.key)&&f.url==='/uploads/'+f.key,404)
-    const bytes=await fs.promises.readFile('/state/app/uploads/'+f.key)
-    need(bytes.length===f.size,502);return {name:f.name,data:bytes.toString('base64')}
+    const bytes=await readAttachment(f)
+    return {name:f.name,data:bytes.toString('base64')}
   }
   const names=new Map((await query('SELECT uid,member FROM de16_people WHERE tenant=$1',[t])).rows.map(m=>[m.uid,m.member]))
   return {rows:rows.map(x=>({id:x.id,author:names.get(x.authorId)??x.authorId,body:x.body,quote:x.quotedMessageId??null,files:(x.attachments??[]).map(f=>f.name)}))}
@@ -240,6 +294,7 @@ if(ssoKey?.trim().length>=32){
   const {startMemberApi}=await import('./member-api.mjs')
   revokeStale=await startMemberApi({runtime:app,ssoKey,query,one,human,group,serialize,need,readonly:fs.existsSync('/app/member-readonly')})
 }
+app.post(['/send','/member/send'],express.json({limit:'7mb',inflate:false}))
 app.post(['/:op','/member/:op'],express.json({limit:'3mb',inflate:false}),async(req,res,next)=>{
   async function handle(){
     const b=req.body,op=req.params.op,token=req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1]
@@ -259,6 +314,11 @@ app.post(['/:op','/member/:op'],express.json({limit:'3mb',inflate:false}),async(
       need(p,401);need((!('tenant'in b)||b.tenant===p.tenant)&&(!('member'in b)||b.member===p.member),403)
       return chat(op,p,b)
     }
+    if(op==='transfer-runtime'){
+      need(req.path==='/transfer-runtime'&&transferDigest&&timingSafeEqual(Buffer.from(hash(token)),Buffer.from(transferDigest)),401)
+      return transferRuntime(b)
+    }
+    if(op==='runtime-renew')return renew(id(b.tenant),b,token)
     need(timingSafeEqual(Buffer.from(hash(token)),Buffer.from(internal)),401)
     const t=id(b.tenant)
     if(op==='sync')return sync(t,b)

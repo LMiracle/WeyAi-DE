@@ -45,6 +45,13 @@ class Fleet:
 
     def reserve(self, tenant, owner, profile, eligible=None):
         with self.transaction() as db:
+            if profile.get('nodeId'):
+                slot='node:'+profile['nodeId']+':'+profile['requestId']
+                if db.execute('SELECT 1 FROM slots WHERE url=?',(slot,)).fetchone():raise ValueError('REQUEST_CONFLICT')
+                key='e'+secrets.token_hex(10)
+                db.execute('INSERT INTO slots(id,tenant,owner,url,profile,status) VALUES(?,?,?,?,?,?)',
+                           (key,tenant,owner,slot,json.dumps(profile),'pending'))
+                return key
             busy = {r[0] for r in db.execute("SELECT url FROM slots WHERE status!='retired'")}
             url = next((slot for slot in self.slots if slot not in busy and (eligible is None or slot in eligible)), None)
             if not url:
@@ -72,7 +79,7 @@ class Fleet:
             result = []
             for row in rows:
                 profile = json.loads(row['profile'])
-                result.append(dict(id=row['id'], owner=row['owner'], modelGrant=row['modelGrant'], status=row['status'],
+                result.append(dict(id=row['id'], **({'nodeId':profile['nodeId']} if profile.get('nodeId') else {}), owner=row['owner'], modelGrant=row['modelGrant'], status=row['status'],
                                    skillRevision=profile.get('skillRevision',0),dshWorkspace=profile.get('dshWorkspace') is True,plugins=profile.get('plugins',[]),
                                    name=profile['name'], role=profile['role'], modelName=profile.get('modelName','qwen2.5:1.5b')))
             return result

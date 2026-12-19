@@ -1,0 +1,6 @@
+--- a/server/src/storage.ts
++++ b/server/src/storage.ts
+@@ -83,2 +83,3 @@
+ export const CHAT_ATTACHMENT_MIME_POLICY: Record<string, { kind: 'img' | 'file'; ext: string }> = {
++  'application/octet-stream': { kind: 'file', ext: 'bin' },
+   'image/png': { kind: 'img', ext: 'png' },
