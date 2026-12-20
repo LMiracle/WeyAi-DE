@@ -16,6 +16,15 @@ class Fixture(BaseHTTPRequestHandler):
             model=body.get('model')
             if model not in ('qwen2.5:1.5b','qwen3:4b'):return self.send_error(400)
             text='NODE-VERIFIED' if 'NODE-PROBE' in json.dumps(body['messages']) else 'NO-PROBE'
+            # Echo only the latest synthetic probe. Reject a prompt contaminated by another actor.
+            import re
+            probes=re.findall(r'NODE-PROBE ([a-f0-9]{16}-[a-z0-9]+)',json.dumps(body['messages']))
+            if probes:
+                text='CROSS-ACTOR' if len({p[:16] for p in probes})>1 else 'NODE-VERIFIED '+probes[-1]
+            if probes and probes[-1].endswith('-interrupt0'):
+                import time
+                with open('/tmp/inflight-count','a') as f:f.write('1')
+                time.sleep(45)
             message=dict(role='assistant',content=text)
             if body.get('stream'):
                 head=dict(id='chatcmpl-node20',model=model,object='chat.completion.chunk',created=1)

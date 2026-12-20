@@ -1,7 +1,7 @@
 """Read-only proof from worker ledgers plus authenticated turns in disposable beta2 projects."""
 import json,os,secrets,subprocess as sp,sys,time,urllib.request as http
 from pathlib import Path
-project=os.environ['DE_PROJECT'];assert project.startswith('debeta2')
+project=os.environ['DE_PROJECT'];assert project.startswith(('debeta2','derc2','derc3'))
 tenant,member,employee=json.loads(Path('ids').read_bytes())
 
 def docker(*args,data=None):return sp.check_output(['docker',*args],input=data,timeout=25).decode().strip()
@@ -58,7 +58,11 @@ session=post('login',username='admin',password=sys.stdin.read())['session']
 if sys.argv[1]=='rollback':
     marker,before=json.loads(Path('post-upgrade').read_text())
     assert read()==before and not calls(),'new memory or billing lost'
-    assert 'recoveryCheckpoint' not in control('inspect'),'not the original Worker'
+    if project.startswith('derc2'):
+        assert docker('inspect','-f','{{.Image}}',worker)=='sha256:8b32703fff557f083a05084e2681faec5422a3971faa2b55d73955900e7d6937'
+        assert docker('inspect','-f','{{.Image}}',server)=='sha256:8648a6eab10b0342e21e8381b9e134d80b96e8d0e4189aea65c82ced6765eef4'
+        cp=control('inspect')['recoveryCheckpoint'];assert cp['claims']==2 and cp['missing']==0
+    else:assert 'recoveryCheckpoint' not in control('inspect'),'not the original Worker'
     rows=chat('history')['rows']
     for claim in before['receipts']:
         assert len([r for r in rows if r['quote']==claim[0] and r['author']==employee])==1
@@ -83,6 +87,6 @@ else:
         cp=control('inspect')['recoveryCheckpoint'];assert cp['schema']==1 and cp['claims']==2 and cp['missing']==0
         Path('post-upgrade').write_text(json.dumps([marker,current]))
         for rev,skill in enumerate(['skill:sales-handoff@1.1.0',''],2):control('switchSkill',revision=rev,skill=skill)
-        print('PASS beta.3 checkpoint',cp)
+        print('PASS upgraded checkpoint',cp)
     print('PASS independent session, original receipt unchanged, no replay, memory-only recall, two metered turns')
 post('logout')

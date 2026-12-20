@@ -47,6 +47,7 @@ if(!(await one("SELECT to_regclass('de16_people') AS ready")).ready){
   })
 }
 await query(fs.readFileSync('/overlay/file-handoff.sql','utf8'))
+await query('ALTER TABLE de_group_seats ADD COLUMN IF NOT EXISTS joined_after integer NOT NULL DEFAULT 0')
 await query(`CREATE TABLE IF NOT EXISTS de23_transfers(
   tenant text NOT NULL,employee text NOT NULL,request_id text NOT NULL,fingerprint text NOT NULL,
   epoch text NOT NULL,target_node text NOT NULL,created_at timestamptz DEFAULT now(),
@@ -112,7 +113,7 @@ async function sync(t,b){
       need(typeof (m.department??'')==='string')
       await participant(q,t,uid,label(m.name),'member','human',m.active)
       await q(`INSERT INTO de16_people(tenant,member,uid,name,department,active,credential,weysub,weyrev) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(tenant,member) DO UPDATE SET
-        name=excluded.name,department=excluded.department,active=excluded.active,credential=excluded.credential,weysub=excluded.weysub,weyrev=excluded.weyrev`,[t,m.id,uid,m.name,m.department??'',m.active,m.active?digest:null,m.active?m.weySubject:null,m.active?m.weyRevision:null])
+        name=excluded.name,department=excluded.department,active=excluded.active,credential=excluded.credential,weysub=excluded.weysub,weyrev=excluded.weyrev`,[t,m.id,uid,m.name,m.departmentPath??m.department??'',m.active,m.active?digest:null,m.active?m.weySubject:null,m.active?m.weyRevision:null])
     }
     await roster(q,t)
   })
@@ -187,7 +188,7 @@ async function enroll(t,b){
     a.direct=id((await human(t,p.uid,'conversations/direct',{otherId:k})).id)
     await transaction(async q=>{
       await q('UPDATE de16_agents SET direct=$3 WHERE tenant=$1 AND employee=$2',[t,k,a.direct]);await roster(q,t)
-      await q('INSERT INTO de_group_seats VALUES($1,$2,$3)',[t,group(t),k])
+      await q('INSERT INTO de_group_seats(company_id,conversation_id,employee) VALUES($1,$2,$3)',[t,group(t),k])
     })
   }
   const {token}=await request(t,a.device,`agents/${k}/runtime-token`,{})

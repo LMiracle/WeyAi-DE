@@ -22,10 +22,16 @@ class DirectoryBridge:
                 FROM org16_people p LEFT JOIN org16_credentials c
                 ON c.person=p.id AND c.issuer='local'
                 WHERE p.org=? AND p.role='member' ORDER BY p.id""", (tenant,))
+            departments={r['id']:(r['name'],r['parent']) for r in db.execute('SELECT id,name,parent FROM org16_departments WHERE org=?',(tenant,))}
+            def department_path(key):
+                names=[];seen=set()
+                while key in departments and key not in seen:
+                    seen.add(key);name,key=departments[key];names.append(name)
+                return ' / '.join(reversed(names))
             members = []
             for row in rows:
                 active = bool(t['enabled'] and row['enabled'] and row['subject_hash'])
-                member = dict(id=row['id'], name=row['name'], department=row['department'], active=active)
+                member = dict(id=row['id'], name=row['name'], department=row['department'], departmentPath=department_path(row['department']), active=active)
                 if active:
                     member['credentialHash'] = row['subject_hash']
                     link=db.execute('SELECT orgKey,userKey,revision FROM im_wey WHERE person=?',(row['id'],)).fetchone()

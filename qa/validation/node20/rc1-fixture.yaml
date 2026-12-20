@@ -1,0 +1,22 @@
+# Only for qa/validation/node20/rc1_stack.py; paths relative to the first Compose file.
+services:
+  member:
+    entrypoint: ["python3", "-IB", "/fixture.py"]
+    environment:
+      QA_KEY: ${QA_KEY:?required}
+      QA_TENANT: Alpha
+      QA_PEOPLE: '1'
+    volumes: ['../../../qa/validation/im-client/isolated-exchange.py:/fixture.py:ro']
+  model:
+    image: sha256:8648a6eab10b0342e21e8381b9e134d80b96e8d0e4189aea65c82ced6765eef4
+    entrypoint: ["python3", "-IB", "/fixture.py"]
+    pull_policy: never
+    healthcheck:
+      disable: true
+    volumes: ['../../../qa/validation/node20/model_fixture.py:/fixture.py:ro']
+    networks:
+      default:
+        aliases: [host.docker.internal]
+networks:
+  inference:
+    internal: true

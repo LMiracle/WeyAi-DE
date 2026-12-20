@@ -234,7 +234,7 @@ class Tasks:
         check(type(request_id) is str and 0 < len(request_id) <= 256 and request_id.isprintable()
               and request_id.strip() == request_id)
         check(type(image) is str and re.fullmatch('sha256:[0-9a-f]{64}', image))
-        check(op in ('activate', 'pause', 'resume', 'state', 'freeze') and type(boot) is dict and (op in ('activate','freeze') or not boot))
+        check(op in ('activate', 'pause', 'resume', 'state', 'freeze','replaceKey','kbPolicy') and type(boot) is dict and (op in ('activate','freeze','replaceKey','kbPolicy') or not boot))
         if op=='freeze':
             check(set(boot)=={'containerId','migrationId'} and all(type(v) is str for v in boot.values())
                   and re.fullmatch('[0-9a-f]{64}',boot['containerId']) and re.fullmatch('[0-9a-f]{32}',boot['migrationId'])
@@ -260,7 +260,7 @@ class Tasks:
                 check(op == 'activate', 'NOT_FOUND')
                 db.execute('INSERT INTO node_assignments20 VALUES(?,?,?,?,?)', identity[:5])
             tid = secrets.token_hex(16)
-            sealed = _crypt('seal', key, (tid, *identity), payload) if op in ('activate','freeze') else None
+            sealed = _crypt('seal', key, (tid, *identity), payload) if op in ('activate','freeze','replaceKey','kbPolicy') else None
             db.execute('''INSERT INTO nodetasks20(id,tenant,node,employee,assignment,image,op,request_id,fingerprint,sealed)
                           VALUES(?,?,?,?,?,?,?,?,?,?)''', (tid, *identity, fingerprint, sealed))
             return dict(taskId=tid, status='pending')
@@ -312,7 +312,7 @@ class Tasks:
             return None
         task = dict(taskId=row['id'], employeeId=row['employee'], assignmentId=row['assignment'],
                     imageId=row['image'], op=row['op'])
-        if row['op'] in ('activate','freeze','export','import','takeover','restore','isolate'):
+        if row['op'] in ('activate','freeze','export','import','takeover','restore','isolate','replaceKey','kbPolicy'):
             identity = (row['id'], tenant, node, row['employee'], row['assignment'], row['image'],
                         row['op'], row['request_id'])
             check(type(row['sealed']) is bytes, 'STORAGE_ERROR')

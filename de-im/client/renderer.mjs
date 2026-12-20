@@ -186,26 +186,49 @@ import {AuthGate} from '@/components/AuthGate'
 import {ErrorBoundary} from '@/components/ErrorBoundary'
 function Workspace(){
   const mobile=useIsMobile()
-  useEffect(()=>{bootMessagesStream();bootParticipants();bootConversations()},[])
+  useEffect(()=>{
+    bootMessagesStream();bootParticipants();bootConversations()
+    // A socket can remain OPEN locally after the network lost its route.
+    const online=()=>ws.reconnect()
+    window.addEventListener('online',online)
+    return ()=>window.removeEventListener('online',online)
+  },[])
   return mobile?<MobileApp/>:<DesktopApp/>
 }
 export function App(){
   return <ErrorBoundary><AuthGate><Workspace/></AuthGate></ErrorBoundary>
 }
 `)
+transform('stores/participants.ts','1bbad6e68bdd8c7a0d37c5ab',keep=>keep(1).replaceAll('role: p.role ?? undefined,', 'role: p.role ?? undefined, ...{department:(p as {department?:string}).department},'))
 transform('desktop/Rail.tsx','c6bf0c09cb771fce7d2b47fb',`import {useState,type ReactNode} from 'react'
 import {useParticipants} from '@/stores/participants'
 import {useAuth} from '@/stores/auth'
 import {useApp} from '@/stores/app'
 import {useConversations} from '@/stores/conversations'
 import {logout} from '@/components/AuthGate'
+import {http as deHttp} from '@/api/client'
 const tabs=['消息','通讯录','知识库','我的'] as const
 export function Rail({children,mobile=false}:{children:ReactNode;mobile?:boolean}) {
   const [tab,select]=useState<typeof tabs[number]>('消息')
   const {byId,loaded}=useParticipants()
   const {user,companies}=useAuth()
   const list=useConversations(s=>s.list)
-  const people=Object.values(byId).filter(p=>p.id!==user?.id && !p.departedAt)
+  const [search,setSearch]=useState(''),[opening,setOpening]=useState(''),[error,setError]=useState('')
+  const dept=(p:typeof byId[string])=>p.kind==='agent'?'数字员工':(p as {department?:string}).department||'未分部门'
+  const people=Object.values(byId).filter(p=>p.id!==user?.id && !p.departedAt && (p.name+' '+dept(p)).toLowerCase().includes(search.trim().toLowerCase())).sort((a,b)=>dept(a).localeCompare(dept(b),'zh')||a.name.localeCompare(b.name,'zh'))
+  async function openChat(id:string,existing?:string){
+    if(opening)return
+    const before=useAuth.getState();setOpening(id);setError('')
+    try{
+      const room=existing||(await deHttp<{id:string}>('/conversations/direct',{method:'POST',body:JSON.stringify({otherId:id})})).id
+      if(!existing)await useConversations.getState().reload()
+      const current=useAuth.getState()
+      if(current.user?.id!==before.user?.id||current.activeCompanyId!==before.activeCompanyId)return
+      if(!useConversations.getState().list.some(c=>c.id===room&&c.kind==='direct'&&c.members.includes(id)))throw Error('STALE')
+      useApp.getState().selectConversation(room);select('消息')
+    }catch{setError('未能打开私聊，请刷新通讯录并确认对方仍在职。')}
+    finally{setOpening('')}
+  }
   return <div className="h-[100dvh] flex flex-col bg-paper text-ink-900">
     <header className="h-11 shrink-0 grid place-items-center text-sm border-b border-ink-100" style={{WebkitAppRegion:'drag'} as React.CSSProperties}>{companies[0]?.name}</header>
     <div className={'flex flex-1 min-h-0 '+(mobile?'flex-col-reverse':'')}>
@@ -215,10 +238,10 @@ export function Rail({children,mobile=false}:{children:ReactNode;mobile?:boolean
       <div className="flex-1 min-w-0 min-h-0 overflow-auto">
         {tab==='消息'?children:<section className="max-w-2xl mx-auto p-6">
           <h1 className="mb-6 text-xl font-semibold">{tab}</h1>
-          {tab==='知识库'?<p>暂无已授权的知识库</p>:tab==='我的'?<><p>{user?.name}</p><p className="text-sm text-ink-500">{companies[0]?.name}</p><button className="mt-8 rounded-lg border px-4 py-2" onClick={logout}>退出登录</button></>:!loaded?'正在加载通讯录…':!people.length?'暂无可见联系人':people.map(p=>{
+          {tab==='知识库'?<p>暂无已授权的知识库</p>:tab==='我的'?<><p>{user?.name}</p><p className="text-sm text-ink-500">{companies[0]?.name}</p><button className="mt-8 rounded-lg border px-4 py-2" onClick={logout}>退出登录</button></>:!loaded?'正在加载通讯录…':<><input aria-label="搜索同事或部门" className="w-full rounded-lg border p-3" placeholder="搜索姓名或部门" value={search} onChange={e=>setSearch(e.target.value)}/>{error&&<p role="alert">{error}</p>}{!people.length?'暂无匹配联系人':people.map((p,i)=>{
             const direct=list.find(c=>c.kind==='direct'&&c.members.includes(p.id))
-            return <div key={p.id} className="flex items-center border-b py-4 gap-3"><span>{p.name}</span><span className="text-sm text-ink-500">{p.role}</span>{direct&&<button className="ml-auto text-skype-deep" onClick={()=>{useApp.getState().selectConversation(direct.id);select('消息')}}>查看会话</button>}</div>
-          })}
+            return <div key={p.id}>{(!i||dept(people[i-1])!==dept(p))&&<h2 className="mt-5 text-sm text-ink-500">{dept(p)}</h2>}<div className="flex items-center border-b py-4 gap-3"><span>{p.name}</span>{p.kind==='agent'&&<span>{p.role}</span>}{(direct||(enabled&&p.kind==='human'))&&<button disabled={!!opening} className="ml-auto text-skype-deep" onClick={()=>openChat(p.id,direct?.id)}>{opening===p.id?'打开中…':direct?'查看会话':'发起私聊'}</button>}</div></div>
+          })}</>}
         </section>}
       </div>
     </div>
@@ -275,7 +298,7 @@ update('App.tsx','  const mobile=useIsMobile()',`  const mobile=useIsMobile()
   useEffect(()=>{if(convoId) void useMessages.getState().loadConversation(convoId)},[convoId])`)
 update('stores/auth.ts','interface AuthState {','interface AuthState {\n  readOnly?: boolean')
 update('components/AuthGate.tsx','token:session,user:me.user','token:session,readOnly:(me as {readonly?:boolean}).readonly!==false,user:me.user')
-update('api/client.ts',"if (!token || (init?.method ?? 'GET') !== 'GET' ||",String.raw`const write=init?.method==='POST' && useAuth.getState().readOnly===false && (path==='/conversations'||/^\/conversations\/[\w.-]+\/(messages|read|members|uploads(?:\/[a-f0-9]{32})?)$/.test(path))
+update('api/client.ts',"if (!token || (init?.method ?? 'GET') !== 'GET' ||",String.raw`const write=init?.method==='POST' && useAuth.getState().readOnly===false && (path==='/conversations'||path==='/conversations/direct'||/^\/conversations\/[\w.-]+\/(messages|read|members|uploads(?:\/[a-f0-9]{32})?)$/.test(path))
   if (!token || (!write && ((init?.method ?? 'GET') !== 'GET' ||`)
 update('api/client.ts',".test(path)) throw new ApiError('Unavailable',403)",".test(path)))) throw new ApiError('Unavailable',403)")
 update('desktop/ChatPane.tsx','export function ChatPane() {',`import {useAuth as useDEAuth} from '@/stores/auth'
@@ -385,11 +408,11 @@ update('desktop/Rail.tsx',"const [tab,select]=useState<typeof tabs[number]>('消
     setTab(next)
   }`)
 transform('components/GroupCreator.tsx','7490d46d89a7b5ef8885e7a0',keep=>[
-  keep(1,40).replace(', type ApiProject','').replace('p.id !== meId',"p.kind==='human' && p.id !== meId"),
+  keep(1,40).replace(', type ApiProject',''),
   keep(43,51).replace("if (e.key === 'Escape')", "if (!busy && e.key === 'Escape')").replace('[onClose]', '[onClose,busy]'),
-  keep(58,80),"    if (picked.size<2) {setErr('请至少选择两名同事');return}",
-  keep(82,111).replace(', projectId }',' }').replace('picked.size > 0','picked.size >= 2').replace('onClick={onClose}','onClick={()=>{if(!busy)onClose()}}').replace('<div\n      className=', '<div role="dialog" aria-label="发起群聊"\n      className='),
-  keep(112,137).replace("{t('group.title')}",'发起群聊').replace("{t('group.intro')}",'请至少选择两名本企业同事，创建人自动加入。').replace('type="text"','type="text" aria-label="群名称"'),
+  keep(58,80),"    if (picked.size<1) {setErr('请至少选择一名同事');return}",
+  keep(82,111).replace(', projectId }',' }').replace('onClick={onClose}','onClick={()=>{if(!busy)onClose()}}').replace('<div\n      className=', '<div role="dialog" aria-label="发起群聊"\n      className='),
+  keep(112,137).replace("{t('group.title')}",'发起群聊').replace("{t('group.intro')}",'选择同事或数字员工，创建人自动加入。').replace('type="text"','type="text" aria-label="群名称"'),
   keep(178,245).replace("{t('group.cancelBtn')}",'取消'),
   "          >{busy?'创建中…':'创建群聊'}</button>",keep(247)
 ].join('\n'))
@@ -405,9 +428,9 @@ update('desktop/Rail.tsx','      </nav>',`        {enabled&&<button className="p
 update('desktop/ChatPane.tsx',String.raw`if (before && !/\s/.test(before) && !followsMentionChip)`,String.raw`if (before && !/[\s；;：]/.test(before) && !followsMentionChip)`)
 update('desktop/ChatPane.tsx','{mention && filteredMentions.length > 0 && (\n            <div','{mention && filteredMentions.length > 0 && (\n            <div data-de-mentions="true"')
 transform('stores/conversations.ts','50ed35a76d2f9e840dcd8f2f',keep=>keep(1).replace('    members: c.members,',`    members: c.members,
-    ...{retired:(c as {retired?:boolean}).retired===true,canManageMembers:(c as ApiConversation & {canManageMembers?:boolean}).canManageMembers===true},`))
+    ...{retired:(c as {retired?:boolean}).retired===true,canInviteMembers:(c as ApiConversation & {canInviteMembers?:boolean}).canInviteMembers===true,canManageMembers:(c as ApiConversation & {canManageMembers?:boolean}).canManageMembers===true},`))
 update('desktop/ChatPane.tsx','export function ChatPane() {',`import {http as deHttp} from '@/api/client'
-function MemberControls({room,members}:{room:string;members:string[]}){
+function MemberControls({room,members,manager}:{room:string;members:string[];manager:boolean}){
  const dialog=useRef<HTMLDialogElement>(null)
  const people=useParticipants(s=>s.byId),me=useDEAuth(s=>s.user?.id)
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[remove,setRemove]=useState('')
@@ -426,13 +449,13 @@ function MemberControls({room,members}:{room:string;members:string[]}){
  <dialog aria-label="管理群成员" ref={dialog} className="m-auto rounded-xl w-[420px] max-h-[80vh] bg-paper p-5 text-ink-900 backdrop:bg-black/30">
  <div className="flex justify-between"><h2>群成员 · {members.length}</h2><button onClick={()=>dialog.current?.close()}>关闭</button></div>
  <p className="text-sm my-3 font-normal">邀请后可查看群历史。移除后将失去该群访问权限。</p>
- {Object.values(people).filter(p=>p.kind==='human'&&!p.departedAt&&p.id!==me).map(p=><div key={p.id} className="flex gap-2 items-center py-3 border-b border-ink-100">
+ {Object.values(people).filter(p=>!p.departedAt&&p.id!==me).map(p=><div key={p.id} className="flex gap-2 items-center py-3 border-b border-ink-100">
  <span className="flex-1">{p.name}</span>
- {!members.includes(p.id)?<button disabled={busy} onClick={()=>commit(p.id,'invite')}>邀请</button>:remove===p.id?<><button disabled={busy} onClick={()=>setRemove('')}>取消</button><button className="text-red-600" disabled={busy} onClick={()=>commit(p.id,'remove')}>确认移除</button></>:<button disabled={busy} onClick={()=>setRemove(p.id)}>移除</button>}
+ {!members.includes(p.id)?<button disabled={busy} onClick={()=>commit(p.id,'invite')}>邀请</button>:!manager?<span>已加入</span>:remove===p.id?<><button disabled={busy} onClick={()=>setRemove('')}>取消</button><button className="text-red-600" disabled={busy} onClick={()=>commit(p.id,'remove')}>确认移除</button></>:<button disabled={busy} onClick={()=>setRemove(p.id)}>移除</button>}
  </div>)}<p role="alert">{error}</p></dialog></>
 }
 export function ChatPane() {`)
-update('desktop/ChatPane.tsx','{c?.title}</header>',`{c?.title}{c && !deReadonly && (c as {canManageMembers?:boolean}).canManageMembers && <MemberControls key={c.id} room={c.id} members={c.members}/>}</header>`)
+update('desktop/ChatPane.tsx','{c?.title}</header>',`{c?.title}{c && !deReadonly && (c as {canInviteMembers?:boolean}).canInviteMembers && <MemberControls manager={(c as {canManageMembers?:boolean}).canManageMembers===true} key={c.id} room={c.id} members={c.members}/>}</header>`)
 // DE chat has one non-empty file per message; no upstream MIME or byte quota.
 transform('../shared/attachments.ts','2acaa317b23c69661b525bc1',keep=>keep(1).replaceAll('25 * 1024 * 1024','Number.POSITIVE_INFINITY'))
 transform('lib/composerAttachments.ts','14b15c8c308aebfc6d6b3526',keep=>[

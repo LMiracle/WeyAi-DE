@@ -21,7 +21,7 @@ COPY de-client/resident/model_bridge.py de-client/resident/group_peer.py de-clie
 COPY de-client/group/*.mjs de-client/group/
 COPY dist/enterprise16-deps/ /opt/sheet/
 ENV PYTHONPATH=/opt/sheet TMPDIR=/tmp
-COPY de-client/enterprise16/worker16.py de-client/enterprise16/sheet16.py de-client/enterprise16/lineplan16.py de-client/enterprise16/
+COPY de-client/enterprise16/worker16.py de-client/enterprise16/knowledge26.py de-client/enterprise16/sheet16.py de-client/enterprise16/lineplan16.py de-client/enterprise16/
 RUN ["/usr/bin/python3", "-c", "import os; os.mkdir('/data',0o700); os.chown('/data',10001,10001)"]
 USER 10001:10001
 EXPOSE 8080

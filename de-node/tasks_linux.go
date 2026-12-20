@@ -101,7 +101,7 @@ func decodePoll(b []byte, node string) (*task, error) {
 			return nil, errTask
 		}
 		fields = append(fields, "boot")
-	case "activate":
+	case "activate", "replaceKey", "kbPolicy":
 		if len(t.Boot) == 0 || t.Boot[0] != '{' {
 			return nil, errTask
 		}

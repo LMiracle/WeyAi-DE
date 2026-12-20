@@ -1,0 +1,54 @@
+# Optional single-engine Linux QA overlay. Only node may access the Docker daemon.
+services:
+  server:
+    environment:
+      DE_SERVER_TLS_CERT: /control/ca
+      DE_SERVER_TLS_KEY: /control/key
+      DE_SERVER_CA: /control/ca
+      DE_NODE_TASK_KEY_FILE: /control/task-key
+      DE_NODE_IMAGE: sha256:8b32703fff557f083a05084e2681faec5422a3971faa2b55d73955900e7d6937
+    volumes:
+      - ${DE_NODE_HOME:?required}/control:/control:ro
+    networks: [managed]
+  edge:
+    image: sha256:8648a6eab10b0342e21e8381b9e134d80b96e8d0e4189aea65c82ced6765eef4
+    entrypoint: [/runtime-edge, -listen, ':8443', -cert, /edge/ca, -key, /edge/key]
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    volumes:
+      - ${DE_NODE_BIN:?required}/runtime-edge:/runtime-edge:ro
+      - ${DE_NODE_HOME:?required}/edge:/edge:ro
+    healthcheck: {disable: true}
+    networks: [default, managed]
+    depends_on:
+      im: {condition: service_healthy}
+  node:
+    profiles: [managed]
+    image: sha256:8648a6eab10b0342e21e8381b9e134d80b96e8d0e4189aea65c82ced6765eef4
+    entrypoint: [/node, -server, 'https://server:8080', -state, /node-state, -ca, /ca, -enroll, /node-state/invite, -policy, /node-state/policy]
+    user: '0:0'
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    healthcheck: {disable: true}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${DE_NODE_BIN:?required}/de-node-life25:/node:ro
+      - ${DE_NODE_HOME:?required}/control/ca:/ca:ro
+      - ${DE_NODE_HOME:?required}/wrap:${DE_NODE_WRAP_PATH:?required}:ro
+      - node-state:/node-state
+    networks: [managed]
+    depends_on:
+      server: {condition: service_healthy}
+      edge: {condition: service_started}
+networks:
+  managed:
+    name: ${DE_NODE_NETWORK:?required}
+    internal: true
+volumes:
+  node-state: {}

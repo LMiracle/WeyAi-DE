@@ -28,3 +28,16 @@ for(const text of ['接力：@小陈 核对；@小陈 复核','接力：@未知 
 assert.equal(route(relay,{},'b').action,'yield');
 assert.equal(route(relay,{freeAddress:false}).action,'yield');
 console.log('PASS explicit handoff and parallel address, bot suppression');
+
+// Ordinary questions in opted-in custom groups elect exactly one active member.
+const open=(who,text,authorId='h',members=room.members)=>groupDecision({employeeId:who,config,room:{...room,members},event:{orgId:'o',groupId:'g',kind:'text',authorId,text}},{freeAddress:true,namedMentions:true,openRoom:true});
+assert.equal(open('a','今天进度怎样？').action,'work');
+assert.equal(open('b','今天进度怎样？').action,'yield');
+assert.equal(open('b','小张，今天进度怎样？').action,'work');
+assert.equal(open('a','小张，今天进度怎样？').action,'yield');
+assert.equal(open('a','@未知 能处理吗？').action,'yield');
+assert.equal(open('a','能处理吗？','b').action,'yield');
+assert.equal(open('a','收到').action,'yield');
+assert.equal(open('b','帮我整理这份报告','h',[room.members[0],room.members[2]]).action,'work');
+assert.equal(route('今天进度怎样？').action,'yield');
+console.log('PASS custom room election, single recipient, no cross-talk');

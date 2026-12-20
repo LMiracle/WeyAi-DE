@@ -25,6 +25,95 @@ class Grant(unittest.TestCase):
         req=dict(nodeId=self.node,requestId='f'*32,owner='owner',name='QA',role='Test',apiKey=self.secret,modelName='openai/gpt-6.2-sol',dshWorkspace=True)
         req.update(extra)
         return self.p.dispatch(dict(role='admin',tenant='t'),'onboard',req,dict(members=[dict(id='owner',active=True)]))
+    def test_rotation_reservation(self):
+        from governance24 import Governance
+        from placement20 import Placement
+        from unittest.mock import Mock
+        path=self.home/(self.node+'.pub')
+        path.write_bytes(subprocess.check_output([*self.cmd['agent'],'public'],input=b'{}'))
+        emp=self.onboard()['id'];fleet=self.p.fleet;tasks=Mock();tasks.enqueue.return_value={'taskId':'rotate1'}
+        deploy=Placement(fleet,tasks,'sha256:'+'a'*64)
+        with fleet.transaction() as db:
+            db.execute("UPDATE slots SET status='paused',modelGrant='revoked' WHERE id=?",(emp,))
+            db.execute("INSERT INTO placements20(tenant,employee,node,assignment,task,operation,stage,container) VALUES(?,?,?,?,?,?,?,?)",('t',emp,self.node,'assignment','previous','pause','paused','d'*64))
+        gov=Governance(deploy,self.p.provider)
+        body=dict(id=emp,revision=0,apiKey='synthetic-replacement-24')
+        with self.assertRaisesRegex(ValueError,'KEY_UNCHANGED'):gov.begin('t','replaceKey',dict(body,apiKey=self.secret))
+        gov.begin('t','replaceKey',body);gov.begin('t','replaceKey',body)
+        self.assertNotIn(body['apiKey'],str(tasks.enqueue.call_args));self.assertNotIn(body['apiKey'].encode(),fleet.path.read_bytes())
+        with self.assertRaisesRegex(ValueError,'KEY_IN_USE'):self.onboard(name='Other',requestId='c'*32,apiKey=body['apiKey'])
+        self.assertTrue(self.p.provider.match_key('t',emp,self.url,self.secret))
+        tasks.get.return_value=dict(taskId='rotate1',employeeId=emp,nodeId=self.node,assignmentId='assignment',status='paused',containerId='d'*64,errorCode='')
+        Governance(deploy,self.p.provider).reconcile()
+        self.assertTrue(self.p.provider.match_key('t',emp,self.url,body['apiKey']))
+        self.assertFalse(gov.busy('t',emp))
+        with self.assertRaisesRegex(ValueError,'STALE'):gov.begin('t','replaceKey',body)
+
+    def test_kb_policy_receipt(self):
+        from governance24 import Governance
+        from placement20 import Placement
+        from unittest.mock import Mock
+        path=self.home/(self.node+'.pub')
+        path.write_bytes(subprocess.check_output([*self.cmd['agent'],'public'],input=b'{}'))
+        emp=self.onboard()['id'];fleet=self.p.fleet;tasks=Mock();tasks.enqueue.return_value={'taskId':'rotate1'}
+        deploy=Placement(fleet,tasks,'sha256:'+'a'*64)
+        with fleet.transaction() as db:
+            db.execute("UPDATE slots SET status='paused',modelGrant='revoked' WHERE id=?",(emp,))
+            db.execute("INSERT INTO placements20(tenant,employee,node,assignment,task,operation,stage,container) VALUES(?,?,?,?,?,?,?,?)",('t',emp,self.node,'assignment','previous','pause','paused','d'*64))
+        gov=Governance(deploy,self.p.provider)
+        body=dict(id=emp,revision=0,user='qa-user',libraries=['kb1'])
+        for bad in [dict(body,org='spoof'),dict(body,libraries=['kb1','kb1']),dict(body,libraries=['*']),dict(body,apiKey='unsafe')]:
+            with self.assertRaises(ValueError):gov.knowledge('t',bad,'org1')
+        gov.knowledge('t',body,'org1');gov.knowledge('t',body,'org1')
+        self.assertEqual(tasks.enqueue.call_count,1)
+        self.assertEqual(gov.public('t',emp)['kbRevision'],0)
+        tasks.get.return_value=dict(taskId='rotate1',employeeId=emp,nodeId=self.node,assignmentId='assignment',status='paused',containerId='d'*64,errorCode='')
+        Governance(deploy,self.p.provider).reconcile()
+        self.assertEqual(gov.public('t',emp)['kbLibraries'],['kb1'])
+        self.assertTrue(self.p.provider.match_key('t',emp,self.url,self.secret))
+        with self.assertRaisesRegex(ValueError,'STALE'):gov.knowledge('t',body,'org1')
+        self.assertEqual(gov.public('other',emp),{})
+        tasks.enqueue.return_value={'taskId':'remove1'}
+        gov.knowledge('t',dict(id=emp,revision=1,user='',libraries=[]),None)
+        tasks.get.return_value['taskId']='remove1';gov.reconcile()
+        self.assertEqual(gov.public('t',emp)['kbLibraries'],[])
+        self.assertEqual(gov.public('t',emp)['kbRevision'],2)
+
+    def test_kb_retry_after_failure(self):
+        from governance24 import Governance
+        from placement20 import Placement
+        from unittest.mock import Mock
+        path=self.home/(self.node+'.pub')
+        path.write_bytes(subprocess.check_output([*self.cmd['agent'],'public'],input=b'{}'))
+        emp=self.onboard()['id'];fleet=self.p.fleet;tasks=Mock();tasks.enqueue.return_value={'taskId':'rotate1'}
+        deploy=Placement(fleet,tasks,'sha256:'+'a'*64)
+        with fleet.transaction() as db:
+            db.execute("UPDATE slots SET status='paused',modelGrant='revoked' WHERE id=?",(emp,))
+            db.execute("INSERT INTO placements20(tenant,employee,node,assignment,task,operation,stage,container) VALUES(?,?,?,?,?,?,?,?)",('t',emp,self.node,'assignment','previous','pause','paused','d'*64))
+        gov=Governance(deploy,self.p.provider)
+        body=dict(id=emp,revision=0,user='qa-user',libraries=['kb1'])
+        gov.knowledge('t',body,'org1')
+        ack=dict(taskId='rotate1',employeeId=emp,nodeId=self.node,assignmentId='assignment',status='failed',containerId='d'*64,errorCode='WORKER_FAILED')
+        tasks.get.return_value=ack;gov.reconcile()
+        job=dict(id=emp,taskId='rotate1',revision=0)
+        self.assertEqual(gov.public('t',emp)['kbRetryTask'],'rotate1')
+        for bad in [dict(job,revision=1),dict(job,taskId='different'),dict(job,libraries=['another'])]:
+            with self.assertRaises(ValueError):gov.retry_knowledge('t',bad,'org1')
+        with self.assertRaises(ValueError):gov.retry_knowledge('other',job,'org1')
+        with self.assertRaises(ValueError):gov.retry_knowledge('t',job,'wrong')
+        tasks.get.return_value=dict(ack,containerId='f'*64)
+        with self.assertRaises(ValueError):gov.retry_knowledge('t',job,'org1')
+        tasks.get.return_value=ack;tasks.enqueue.return_value={'taskId':'next'}
+        gov.retry_knowledge('t',job,'org1')
+        with self.assertRaises(ValueError):gov.retry_knowledge('t',job,'org1')
+        self.assertEqual(tasks.enqueue.call_count,2)
+        self.assertEqual(tasks.enqueue.call_args_list[0].args[:-1],tasks.enqueue.call_args_list[1].args[:-1])
+        self.assertNotEqual(tasks.enqueue.call_args_list[0].args[-1],tasks.enqueue.call_args_list[1].args[-1])
+        tasks.get.return_value=dict(ack,status='paused',errorCode='',taskId='next')
+        Governance(deploy,self.p.provider).reconcile()
+        self.assertEqual(gov.public('t',emp)['kbRevision'],1)
+        self.assertFalse(gov.busy('t',emp))
+
     def test_delivery(self):
         path=self.home/(self.node+'.pub')
         path.write_bytes(subprocess.check_output([*self.cmd['agent'],'public'],input=b'{}'))

@@ -75,6 +75,13 @@ export function groupDecision({employeeId,config,room,event},detail={}) {
     if(targets.length>1) ambiguous=true;
     else if(targets[0]===employeeId) mine.push({index,task});
   }
+  if(!mine.length&&!ambiguous&&detail.openRoom===true&&!detail.mentionsOnly&&!text.includes('@')) {
+    const question=text.trim();
+    const addressed=emps.some(p=>p.aliases.some(name=>question.startsWith(name)));
+    const isRequest=/[?？]$|(?:吗|么|呢)[。！!]*$|^(?:请|麻烦|帮我|帮忙|怎么|如何|为什么|能否|能不能|有没有|谁能|多少|什么|哪里|什么时候)/u.test(question);
+    const elected=emps.map(p=>p.id).sort()[0];
+    if(!addressed&&isRequest&&employeeId===elected)return {action:'work',text:question};
+  }
   if(ambiguous) return config.contactId===employeeId ? {action:'clarify'} : yieldTurn;
   return mine.length ? {action:'work',text:mine.map(m=>m.task).join('；'),...(detail.clauseIndices===true?{clauses:mine.map(m=>m.index)}:{})} : yieldTurn;
 }

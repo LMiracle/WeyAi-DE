@@ -94,6 +94,21 @@ class Tests(unittest.TestCase):
     def close(self): self.w.close()
     def cmd(self, op, **body): return self.w.command(op,body)
 
+    def test_private_kb_dispatch(self):
+        from unittest.mock import patch
+        self.cmd('activate',**self.boot)
+        self.f.rows.append(dict(id='m-kb',sequence=1,author_id='A-owner',kind='text',body='查知识库：设备复位'))
+        with patch('knowledge26.lookup',return_value='企业知识库摘录：QA') as lookup:
+            self.w.tick();lookup.assert_called_once()
+            self.assertEqual(lookup.call_args.args[1:3],('t1','A-e'))
+            self.assertEqual(lookup.call_args.args[-1],'设备复位')
+        self.assertEqual(self.f.rows[-1]['body'],'企业知识库摘录：QA')
+        self.assertEqual(self.f.calls,[])
+        self.f.rows.append(dict(id='m-next',sequence=3,author_id='A-owner',kind='text',body='你好'))
+        self.w.direct.next_poll=0
+        with patch.object(self.w.host,'respond',return_value={'text':'收到'}) as respond:
+            self.w.tick();self.assertNotIn('企业知识库摘录',str(respond.call_args))
+
     def test_recovery_checkpoint(self):
         self.cmd('activate',**self.boot)
         self.cmd('pause')
@@ -126,6 +141,30 @@ class Tests(unittest.TestCase):
         self.cmd('pause')
         with self.assertRaises(ValueError):self.cmd('takeover',**move)
         self.assertEqual(self.cmd('state')['status'],'paused')
+
+    def test_pending_reply_restart(self):
+        from unittest.mock import patch
+        self.cmd('activate',**self.boot)
+        self.f.rows.append(dict(id='m-1',sequence=1,author_id='A-owner',kind='text',body='你好'))
+        real=self.w.direct.cli
+        def offline(*argv):
+            if argv[0]=='reply':raise ConnectionError()
+            return real(*argv)
+        with patch.object(self.w.host,'respond',return_value={'text':'已保存的答复'}),patch.object(self.w.direct,'cli',side_effect=offline):
+            with self.assertRaises(ConnectionError):self.w.tick()
+        self.close();self.open()
+        with patch.object(self.w.host,'respond',side_effect=AssertionError('double inference')):
+            self.w.tick()
+        self.assertEqual([r['body'] for r in self.f.rows if r.get('quoted_message_id')=='m-1'],['已保存的答复'])
+
+    def test_sent_before_cursor_restart(self):
+        from unittest.mock import patch
+        self.cmd('activate',**self.boot)
+        self.f.rows.append(dict(id='m-1',sequence=1,author_id='A-owner',kind='text',body='你好'))
+        with patch.object(self.w.host,'respond',return_value={'text':'已送达'}),patch.object(self.w.direct,'advance',side_effect=ConnectionError()):
+            with self.assertRaises(ConnectionError):self.w.tick()
+        self.close();self.open();self.w.tick()
+        self.assertEqual(len(self.f.rows),2);self.assertEqual(self.w.direct.cursor,1)
 
     def test_resident(self):
         from unittest.mock import patch

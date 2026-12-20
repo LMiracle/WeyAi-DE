@@ -20,7 +20,8 @@ UUID = re.compile('[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 
 
 class GroupTurn:
-    def __init__(self, host, route, scope, computer, assignment):
+    def __init__(self, host, route, scope, computer, assignment, *, open_room=False):
+        self.open_room=open_room
         require(hashlib.sha256(route).hexdigest()==scope['digest'], 'ROUTE_DRIFT')
         self.host = host
         self.scope = dict(scope)
@@ -47,7 +48,8 @@ class GroupTurn:
         if msg['author'] in msg['agents']:return None
         if basis['tail']!=seq and not (seq<basis['tail']<=seq+2 and basis.get('siblings') is True):return None
         request=dict(scope=self.scope,route=self.route,author=msg['author'],
-                     agents=msg['agents'],body=msg['body'],freeAddress=hasattr(self.host,'dsh_group'))
+                     agents=msg['agents'],body=msg['body'],openRoom=self.open_room and not getattr(self.host,'external',False),
+                     freeAddress=hasattr(self.host,'dsh_group'))
         proc=subprocess.run(['node',str(ROUTER)],input=json.dumps(request).encode(),
                             capture_output=True,check=True,timeout=5)
         decision=json.loads(proc.stdout)

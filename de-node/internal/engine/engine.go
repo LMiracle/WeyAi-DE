@@ -260,6 +260,24 @@ func (c *Client) prepare(ctx context.Context, a Assignment) (plan, error) {
 		}
 	}
 	p.host = hostConfig{Limits: cfg.Limits, NetworkMode: cfg.Network, Init: true, ReadonlyRootfs: true, CapDrop: []string{"ALL"}, SecurityOpt: []string{"no-new-privileges"}, IpcMode: "private", CgroupnsMode: "private", MemorySwap: cfg.Limits.Memory, Tmpfs: map[string]string{"/tmp": "rw,noexec,nosuid,nodev,size=256m,mode=1777"}, Mounts: []mount{{Type: "volume", Source: p.volume, Target: "/data"}, {Type: "bind", Source: cfg.SlotWrapPath, Target: secret, ReadOnly: true}}}
+	if cfg.SlotWrapPath == "/node-keys/de_slot_wrap" {
+		project := strings.TrimSuffix(cfg.Network, "_managed")
+		if project == cfg.Network || !regexp.MustCompile(`^derc[23][a-z0-9]{2,24}$`).MatchString(project) {
+			return p, ErrInvalid
+		}
+		name := project + "_nodewrap"
+		var v struct {
+			Name, Driver, Scope string
+			Labels, Options     map[string]string
+		}
+		if err := c.call(ctx, "GET", "/volumes/"+name, nil, &v); err != nil {
+			return p, err
+		}
+		if v.Name != name || v.Driver != "local" || v.Scope != "local" || len(v.Options) != 0 || v.Labels["de.owner"] != project {
+			return p, ErrConflict
+		}
+		p.host.Mounts[1] = mount{Type: "volume", Source: name, Target: "/run/secrets", ReadOnly: true}
+	}
 	p.host.RestartPolicy.Name = "unless-stopped"
 	return p, nil
 }
@@ -439,8 +457,10 @@ func (c *Client) matches(p plan, d inspection) bool {
 		switch m.Destination {
 		case "/data":
 			data = m.Type == "volume" && m.Driver == "local" && m.Name == p.volume && m.RW
+		case "/run/secrets":
+			wrap = c.cfg.SlotWrapPath == "/node-keys/de_slot_wrap" && m.Type == "volume" && m.Driver == "local" && m.Name == strings.TrimSuffix(c.cfg.Network, "_managed")+"_nodewrap" && !m.RW
 		case secret:
-			wrap = m.Type == "bind" && sameBind(c.cfg.SlotWrapPath, m.Source) && !m.RW
+			wrap = c.cfg.SlotWrapPath != "/node-keys/de_slot_wrap" && m.Type == "bind" && sameBind(c.cfg.SlotWrapPath, m.Source) && !m.RW
 		}
 	}
 	return data && wrap

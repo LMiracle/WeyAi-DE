@@ -172,6 +172,7 @@ class NativePeer(GroupPeer):
         page = self._api('de-group-events-v2/'+self.turn.binding['group']+'/tail')
         require(all(page.get(k)==v for k,v in self.turn.binding.items()), 'GROUP_BINDING')
         require(type(page['next']) is int and page['next']>=0, 'GROUP_CURSOR')
+        self.joined=page.get('rooms',[])
         return page['next']
 
 
@@ -415,6 +416,17 @@ class TextHost(TurnHost):
         epoch = self.generation
         self._check(epoch)
         require(load(self.folder,self.pin)==self.profile, 'PROFILE_DRIFT')
+        question=job['messages'][-1]['content'].strip()
+        match=re.fullmatch(r'(?:查知识库|知识库检索)[:：\s]+(.*)',question,re.S)
+        if match:
+            from knowledge26 import lookup
+            tenant,employee,model=self.kb_binding
+            managed=self.kb_policy()
+            if managed is None:return {'text':'未配置企业知识库授权。'}
+            source=managed if managed is not False else Path('/run/de-knowledge')/(employee+'.json')
+            result=lookup(source,tenant,employee,model,match[1].strip())
+            self._check(epoch)
+            return {'text':result}
         if hasattr(self,'dsh_reply'):
             reply=self.dsh_reply(job);self._check(epoch)
             return {'text':guard(self.profile,reply)}
@@ -796,6 +808,8 @@ class Worker:
                 b=self.meta['boot']
         host = TextHost(None,self.folder,dict(profile=p,digest=hashlib.sha256(encode(p)).hexdigest()))
         host.external = self.model.external
+        host.kb_binding=(b['tenant'],b['employee'],self.model)
+        host.kb_policy=lambda:self.meta.get('kbPolicy',False)
         host.dsh_workspace=b.get('dshWorkspace') is True
         if host.dsh_workspace:
             sealed = self.model.wey_token or self.model_env.get('DE_MODEL_DELIVERY')=='sealed'
@@ -864,6 +878,27 @@ class Worker:
                 draft = self.peer.read_draft(cursor)
                 if draft: self.peer.commit(draft)
                 self.save(cursor=cursor+1)
+            # Discover rooms from the authenticated IM tail, never from message text.
+            cursors=self.meta.get('joinedCursors',{})
+            updated={}
+            for seat in getattr(self.peer,'joined',[]):
+                room=identifier(seat['room'])
+                pos=max(cursors.get(room,0),seat['start'])
+                if seat['tail']>pos:
+                    roster=seat.get('roster')
+                    context=dict(boot,group=room)
+                    if roster:context.update(employees=roster,contact=roster[0]['id'])
+                    turn=GroupTurn(self.host,*routing(context),boot['computer'],boot['assignment'],open_room=bool(roster))
+                    peer=NativePeer(turn,self.im,self.peer._token)
+                    try:
+                        draft=peer.read_draft(pos)
+                        if draft:peer.commit(draft)
+                        pos+=1
+                    except ValueError as exc:
+                        if str(exc)!='UPSTREAM_HTTP_404':raise
+                        continue
+                updated[room]=pos
+            if updated!=cursors:self.save(joinedCursors=updated)
             self.retry_delay=1
             self.reconnecting=False
 
@@ -1143,6 +1178,32 @@ class Worker:
                 except Exception:
                     attach(self.host,self.model,self.meta['boot']);raise
                 self.host.plugin_status='pending'
+            elif op=='kbPolicy':
+                require(self.node_id and self.model.wey_token and status=='paused','KB_STATE')
+                boot=self.meta['boot'];rev=self.meta.get('kbRevision',0)
+                require(set(body)=={'tenant','employee','revision','policy'} and body['tenant']==boot['tenant'] and
+                        body['employee']==boot['employee'] and type(body['revision']) is int,'KB_SCOPE')
+                policy=body['policy']
+                if policy is not None:
+                    from knowledge26 import validate
+                    validate(policy,boot['tenant'],boot['employee'])
+                if body['revision']==rev:self.save(kbRevision=rev+1,kbPolicy=policy)
+                else:require(body['revision']==rev-1 and 'kbPolicy' in self.meta and policy==self.meta['kbPolicy'],'STALE')
+            elif op=='replaceKey':
+                require(self.host and self.node_id and self.model.wey_token and status=='paused','ROTATION_STATE')
+                boot=self.meta['boot'];rev=self.meta.get('keyRevision',0)
+                require(set(body)=={'tenant','employee','sealedGrant','revision'} and type(body['revision']) is int and
+                        body['tenant']==boot['tenant'] and body['employee']==boot['employee'],'ROTATION_SCOPE')
+                if body['revision']==rev-1:
+                    require(body['sealedGrant']==boot['sealedGrant'],'STALE')
+                else:
+                    require(body['revision']==rev,'STALE')
+                    updated=dict(boot,sealedGrant=body['sealedGrant'])
+                    checked=self.resolve_model(updated)
+                    require(not hmac.compare_digest(checked.headers['Authorization'],self.model.headers['Authorization']),'KEY_UNCHANGED')
+                    if hasattr(self.host,'dsh_close'):self.host.dsh_close()
+                    self.save(boot=updated,keyRevision=rev+1)
+                    self.model.headers=checked.headers
             elif op=='rotateKey':self.rotate_key(body)
             elif op=='route':
                 require(self.host and set(body)=={'employees','contact'}, 'ROUTE')
@@ -1179,7 +1240,7 @@ class Worker:
                 unit,budget=self.host.bridge.cost
                 result.update(resident=self.meta['boot']['expires'] is None,reconnecting=self.reconnecting,leaseExpired=deadline(self.meta['boot'])<=time.time(),skillDigest=self.meta['boot'].get('skillDigest'),skillRevision=self.meta['boot'].get('skillRevision',0),dshWorkspace=self.meta['boot'].get('dshWorkspace',False),plugins=self.meta['boot'].get('plugins',[]),sealed='sealedGrant' in self.meta['boot'],pluginStatus=getattr(self.host,'plugin_status','pending'),memoryStatus=getattr(self.host,'memory_status','pending'))
                 if self.model.external:
-                    result.update(keyRevision=self.meta.get('keyRevision',0),standby=not self.model.wey_token and 'DE_MODEL_STANDBY_FILE' in self.model_env)
+                    result.update(kbRevision=self.meta.get('kbRevision',0),keyRevision=self.meta.get('keyRevision',0),standby=not self.model.wey_token and 'DE_MODEL_STANDBY_FILE' in self.model_env)
                 used,tokens=self.host.bridge.usage16()
                 if self.direct is not None:
                     result['recoveryCheckpoint']=dict(schema=1,directCursor=self.direct.cursor,

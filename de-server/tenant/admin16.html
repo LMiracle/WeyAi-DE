@@ -324,7 +324,7 @@ function migrationTargets(s,e){
  return (s.deploymentNodes||[]).filter(n=>n.id&&n.id!==e.nodeId);
 }
 function nodeSnapshot(s,e){
- return e.nodeId?JSON.stringify([e.nodeId,e.status,e.modelGrant,e.modelName,e.taskStage,e.taskError,e.migration,s.deploymentNodes,migrationTargets(s,e).length]):'';
+ return e.nodeId?JSON.stringify([e.nodeId,e.status,e.modelGrant,e.keyRevision,e.kbRevision,e.kbRetryTask,e.lifecycleOp,e.lifecycleError,e.modelName,e.taskStage,e.taskError,e.migration,s.deploymentNodes,migrationTargets(s,e).length]):'';
 }
 function migrationControls(row,s,e){
  const label=id=>{
@@ -382,7 +382,46 @@ if(e.nodeId){
   node(row,'small','部署节点：'+((s.deploymentNodes||[]).find(x=>x.id===e.nodeId)?.name||e.nodeId));
   if(e.taskStage==='pending')node(row,'small','节点正在处理，请等待回执');
   else if(e.taskError)node(row,'small','任务失败：'+e.taskError);
+  if(e.status==='retired'){node(row,'small','已离职 · 原节点工作区已保留');return row}
+  if(e.lifecycleOp){
+   if(e.lifecycleOp==='kbPolicy'&&e.kbRetryTask&&e.lifecycleError==='KB_DELIVERY_FAILED'){
+    node(row,'small','知识库授权下发失败。员工保持暂停，可重新下发原策略。');
+    action(row,'重试知识库授权',async()=>{
+     if(!row.isConnected||s.actor.tenant!==tenantId)throw Error('STALE');
+     if(confirm('仅重新下发「'+e.name+'」上次的知识库策略，不恢复模型授权。'))await change('retryKnowledge',{...body,revision:e.kbRevision,taskId:e.kbRetryTask});
+    });return row;
+   }
+   node(row,'small',(e.lifecycleOp==='kbPolicy'?'更新知识库授权':e.lifecycleOp==='replaceKey'?'更换密钥':'离职归档')+(e.lifecycleError?'待核实：'+e.lifecycleError:'处理中，等待节点回执'));return row
+  }
   if(migrationControls(row,s,e))return row;
+  if(e.modelGrant==='revoked'&&e.status==='paused'&&e.taskStage==='paused'){
+   if(e.modelName==='openai/gpt-6.2-sol'){
+    if(Number.isInteger(e.kbRevision)){
+     const field=(label,value)=>{const el=node(row,'input','');el.placeholder=label;el.setAttribute('aria-label',label);el.value=value;return el};
+     const uid=field('员工上游用户 ID',e.kbUser||''),libs=field('授权库 ID，逗号分隔',(e.kbLibraries||[]).join(','));
+     const apply=async clear=>{
+      if(!row.isConnected||s.actor.tenant!==tenantId)throw Error('STALE');
+      const libraries=clear?[]:libs.value.split(/[,，]/).map(x=>x.trim()).filter(Boolean);
+      if(!clear&&(!uid.value.trim()||!libraries.length))throw Error('请填写员工用户 ID 和授权库 ID');
+      if(!confirm((clear?'撤销':'更新')+'「'+e.name+'」知识库访问权限？使用员工专属密钥，操作后保持暂停。'))return;
+      await change('kbPolicy',{...body,user:clear?'':uid.value.trim(),revision:e.kbRevision,libraries});
+     };
+     action(row,'保存知识库授权',()=>apply(false));action(row,'撤销知识库授权',()=>apply(true));
+    }
+    node(row,'small','密钥版本 '+e.keyRevision);
+    const secret=node(row,'input','');secret.type='password';secret.autocomplete='new-password';secret.maxLength=4096;secret.placeholder='新的员工专属 API Key';
+    action(row,'更换专属密钥',async()=>{
+     if(!row.isConnected||s.actor.tenant!==tenantId)throw Error('STALE');
+     const apiKey=secret.value;secret.value='';if(!apiKey)throw Error('API_KEY_REQUIRED');
+     await change('replaceKey',{...body,revision:e.keyRevision,apiKey});
+    });
+   }
+   action(row,'离职归档',()=>{if(row.isConnected&&s.actor.tenant===tenantId&&confirm(`确认让「${e.name}」离职？将停止容器、注销 IM 身份并保留原工作区。此操作不可撤销。`))return change('archiveEmployee',body)});
+  }
+  if(e.modelName==='openai/gpt-6.2-sol'&&Number.isInteger(e.kbRevision)){
+   node(row,'small','知识库 · '+(e.kbLibraries?.length?e.kbLibraries.length+' 个授权库':'无管理端授权')+' · 版本 '+e.kbRevision);
+   if(e.modelGrant!=='revoked')node(row,'small','调整知识库前，请先撤销模型授权并等待暂停。');
+  }
   if(['running','paused'].includes(e.status)){
    const grant=e.modelGrant;
    node(row,'small',grant==='pending'?'撤权待送达，员工可能仍在运行':grant==='revoked'?'模型已撤权，员工已暂停':'模型已授权');

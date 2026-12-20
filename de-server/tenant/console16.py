@@ -34,6 +34,7 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
     from provision16 import Provision
     control = Provision(data)
     migrations=None
+    governance=None
     deployment=None
     tasks=None
     if os.getenv('DE_NODE_IMAGE'):
@@ -55,6 +56,8 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
         control.allocate_node=allocate
         control.submit_node=deployment.submit
         control.revoke_node=deployment.revoke
+        from governance24 import Governance
+        governance=Governance(deployment,control.provider)
         from migration23 import Migrations
         migrations=Migrations(deployment,allocate)
     # No live migration entry until the copy/activation phases are available.
@@ -75,6 +78,7 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
         if deployment is None:return
         try:deployment.reconcile()
         finally:
+            if governance:governance.reconcile()
             if migrations:migrations.reconcile()
     lock = threading.Lock()
     revision = 0
@@ -153,12 +157,33 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
         if op=='setBaseUrl':
             if org.auth(token)['role']!='platform':raise ValueError('FORBIDDEN')
             return control.provider.configure(body)
+        if op in ('replaceKey','archiveEmployee','kbPolicy','retryKnowledge'):
+            tenant=org.scoped_operator(token,body)['tenant']
+            if not governance or not isinstance(body.get('id'),str):raise ValueError('INVALID_REQUEST')
+            if migrations and migrations.busy(tenant,body['id']):raise ValueError('NODE_BUSY')
+            if op in ('kbPolicy','retryKnowledge'):
+                slot=control.fleet.get(tenant,body['id']);upstream=None
+                if body.get('libraries') or op=='retryKnowledge':
+                    if tenant in bridge.pending():raise ValueError('SYNC_PENDING')
+                    with org._tx() as db:
+                        link=db.execute('SELECT w.orgKey FROM im_wey w JOIN org16_people p ON p.id=w.person WHERE p.org=? AND p.id=? AND p.enabled=1',(tenant,slot['owner'])).fetchone()
+                    if not link and op=='kbPolicy':raise ValueError('ACCOUNT_NOT_BOUND')
+                    upstream=link['orgKey'] if link else None
+                revision+=1
+                method=governance.retry_knowledge if op=='retryKnowledge' else governance.knowledge
+                return method(tenant,{k:v for k,v in body.items() if k!='tenantId'},upstream)
+            if op=='replaceKey':
+                slot=control.fleet.get(tenant,body['id'])
+                if tenant in bridge.pending() or not any(x['active'] and x['id']==slot['owner'] for x in bridge.snapshot(tenant)['members']):raise ValueError('FORBIDDEN')
+            revision+=1
+            return governance.begin(tenant,op,{k:v for k,v in body.items() if k!='tenantId'})
         if op in ('sync','onboard','retry','inspect','pause','resume','retire','grantModel','revokeModel','rotateKey','switchSkill','installSkill'):
             actor = org.scoped_operator(token, body)
             if op != 'inspect':
                 revision += 1
             tenant = actor['tenant']
             if migrations and isinstance(body.get('id'),str) and migrations.busy(tenant,body['id']):raise ValueError('NODE_BUSY')
+            if governance and isinstance(body.get('id'),str) and governance.busy(tenant,body['id']):raise ValueError('NODE_BUSY')
             args = body
             args.pop('tenantId')
             if op == 'sync':
@@ -189,6 +214,7 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
                     place=deployment.state(tenant,employee['id']) if deployment else None
                     status=next((n['status'] for n in inventory if n['nodeId']==employee['nodeId']),'offline') if deployment else 'offline'
                     employee['runtimeStatus']='unknown' if status!='online' else (place['stage'] if place else 'pending')
+                    if governance:employee.update(governance.public(tenant,employee['id']))
                     if place:employee.update(taskId=place['task'],taskError=place['error'],taskStage=place['stage'])
                 elif employee['status']=='running':
                     employee['runtimeStatus']=observed.get((tenant,employee['id']),'unknown')
@@ -243,7 +269,7 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
 
         def do_POST(self):
             node=self.path in ('/node/register','/node/recover','/node/report','/node/poll','/node/receipt','/node/chunk')
-            if (node or self.path.startswith('/api/nodeInstall') or self.path in ('/api/nodeMigrate','/api/nodeAbortMigration','/api/nodeInvite','/api/nodeRevoke','/api/nodeList','/api/nodeProbe','/api/clientProfile')) and not isinstance(self.connection,ssl.SSLSocket):
+            if (node or self.path.startswith('/api/nodeInstall') or self.path in ('/api/retryKnowledge','/api/kbPolicy','/api/replaceKey','/api/archiveEmployee','/api/nodeMigrate','/api/nodeAbortMigration','/api/nodeInvite','/api/nodeRevoke','/api/nodeList','/api/nodeProbe','/api/clientProfile')) and not isinstance(self.connection,ssl.SSLSocket):
                 return self.reply(403,dict(error='NODE_TLS_REQUIRED'))
             if not node and not re.fullmatch('/api/[A-Za-z]+', self.path):
                 return self.reply(404, dict(error='NOT_FOUND'))

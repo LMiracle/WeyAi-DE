@@ -10,7 +10,7 @@ def exchange(data):
     assert tenant in ('Alpha','Beta')
     expected=hmac.new(os.environ['QA_KEY'].encode(),(tenant+challenge).encode(),'sha256').hexdigest()
     if not hmac.compare_digest(data['code'],expected):raise ValueError('DENIED')
-    return dict(org_id=tenant,user_id='qa')
+    return dict(org_id='PeopleQA' if os.getenv('QA_PEOPLE')=='1' else tenant,user_id=tenant if os.getenv('QA_PEOPLE')=='1' else 'qa')
 
 im_sso17.exchange=exchange
 runpy.run_path('/enterprise/member16.py',run_name='__main__')

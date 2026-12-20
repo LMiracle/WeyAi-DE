@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-const worker = "sha256:d3d01196e9120a9b7a0be5625b6d444506178cbea31e8ba1bb0136509fe9cf02"
+const worker = "sha256:1c2eb5d3bc682becc828c28b4a85fffd861af61a437c4a4df9a145dfcbf06801"
 
 type report struct {
 	Schema                                                   int

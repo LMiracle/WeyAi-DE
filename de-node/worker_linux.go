@@ -182,7 +182,7 @@ func (x *executor) execute(ctx context.Context, id identity, t task) (r receipt)
 func (x *executor) command(ctx context.Context, addr string, t task) (string, bool) {
 	body := []byte(`{}`)
 	switch t.Op {
-	case "activate", "takeover":
+	case "activate", "takeover", "replaceKey", "kbPolicy":
 		body = t.Boot
 	case "pause", "resume", "state", "restore":
 	default:
@@ -202,6 +202,7 @@ func (x *executor) command(ctx context.Context, addr string, t task) (string, bo
 	var reply struct {
 		OK                      bool
 		Status, Employee, Error string
+		KeyRevision, KBRevision int
 	}
 	b, ok := bounded(resp.Body, 131072)
 	if !ok || json.Unmarshal(b, &reply) != nil {
@@ -212,6 +213,18 @@ func (x *executor) command(ctx context.Context, addr string, t task) (string, bo
 	}
 	if resp.StatusCode != 200 || !reply.OK {
 		return "", false
+	}
+	if t.Op == "replaceKey" || t.Op == "kbPolicy" {
+		if t.Op == "kbPolicy" {
+			reply.KeyRevision = reply.KBRevision
+		}
+		var req struct {
+			Revision         int
+			Tenant, Employee string
+		}
+		if json.Unmarshal(t.Boot, &req) != nil || req.Employee != t.Employee || reply.Status != "paused" || reply.KeyRevision != req.Revision+1 {
+			return "", false
+		}
 	}
 	switch reply.Status {
 	case "running", "paused":

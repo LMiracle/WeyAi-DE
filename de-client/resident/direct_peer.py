@@ -55,7 +55,10 @@ class Direct:
         require(isinstance(rows,list) and all(r['author_id'] in (self.owner,self.worker) for r in rows),'DM_SCOPE')
         return rows
     def advance(self,seq):
-        with self.db() as db:db.execute('INSERT OR REPLACE INTO direct_cursor VALUES(?,?)',(self.room,seq))
+        with self.db() as db:
+            db.execute('INSERT OR REPLACE INTO direct_cursor VALUES(?,?)',(self.room,seq))
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='direct_pending'").fetchone():
+                db.execute('DELETE FROM direct_pending WHERE room=? AND seq<=?',(self.room,seq))
         self.cursor=seq
     def skip(self):
         rows=self.rows();self.advance(rows[-1]['sequence'] if rows else 0)
@@ -74,13 +77,22 @@ class Direct:
             require(seq==self.cursor+1,'DM_GAP')
             if r['author_id']!=self.owner or r.get('kind')!='text':self.advance(seq);continue
             require(re.fullmatch('m-[A-Za-z0-9_-]{1,126}',mid),'DM_ORIGIN')
-            with self.db() as db:claimed=db.execute('INSERT OR IGNORE INTO direct_inbox VALUES(?,?)',(self.room,mid)).rowcount
+            with self.db() as db:
+                db.execute('CREATE TABLE IF NOT EXISTS direct_pending(room TEXT,mid TEXT,seq INTEGER,answer TEXT,state TEXT,PRIMARY KEY(room,mid))')
+                claimed=db.execute('INSERT OR IGNORE INTO direct_inbox VALUES(?,?)',(self.room,mid)).rowcount
+                pending=db.execute('SELECT answer,state FROM direct_pending WHERE room=? AND mid=? AND seq=?',(self.room,mid,seq)).fetchone()
+            h=self.host;epoch=h.generation;h._check(epoch)
+            # The cursor may lag a successful IM commit. Never repeat an uncertain model/tool call.
+            prior=next((x for x in rows if x['author_id']==self.worker and x.get('quoted_message_id')==mid),None)
+            if prior:
+                self.work_state(mid,pending[1] if pending else 'completed',prior['id'])
+                self.advance(seq);return
             if claimed:
-                h=self.host;epoch=h.generation;h._check(epoch)
                 self.work_state(mid,'running')
                 pairs=[];by_id={m['id']:m for m in rows[:i] if m['author_id']==self.owner}
                 for prev in rows[:i]:
                     user=by_id.get(prev.get('quoted_message_id'))
+                    if user and re.match(r'^\s*(?:查知识库|知识库检索)[:：\s]',user.get('body') or ''):continue
                     if user and prev['author_id']==self.worker and prev.get('body') and not prev.get('attachments'):
                         pairs.extend([dict(role='user',content=user['body'] or '[附件]'),dict(role='assistant',content=prev['body'])])
                 messages=[dict(role='system',content='负责人私聊'),*pairs[-4:],dict(role='user',content=r['body'] or '[附件]')]
@@ -102,8 +114,18 @@ class Direct:
                     }.get(h.last_error,'本次处理未完成：'+h.last_error)
                 h._check(epoch)
                 require(answer and not answer.startswith('--as') and not re.search(r'</?(tool_call|function_call)>',answer,re.I),'DM_BODY')
-                effect,=self.cli('reply',self.room,'--quote',mid,'--',answer)['sideEffects']
-                require(effect['authorId']==self.worker and effect['conversationId']==self.room and effect['quotedMessageId']==mid,'DM_SEND')
-                require(any(x['id']==effect['messageId'] and x['body']==answer and x['quoted_message_id']==mid and x['author_id']==self.worker for x in self.rows()),'DM_READBACK')
-                self.work_state(mid,'failed' if h.last_error else 'completed',effect['messageId'])
+                state='failed' if h.last_error else 'completed'
+            elif pending:
+                answer,state=pending
+            else:
+                answer='本次处理期间服务中断，未能确认任务结果。请先核对已有操作，再决定是否重发。'
+                state='failed'
+            if not pending:
+                with self.db() as db:
+                    db.execute('INSERT INTO direct_pending VALUES(?,?,?,?,?)',(self.room,mid,seq,answer,state))
+            h._check(epoch)
+            effect,=self.cli('reply',self.room,'--quote',mid,'--',answer)['sideEffects']
+            require(effect['authorId']==self.worker and effect['conversationId']==self.room and effect['quotedMessageId']==mid,'DM_SEND')
+            require(any(x['id']==effect['messageId'] and x['body']==answer and x['quoted_message_id']==mid and x['author_id']==self.worker for x in self.rows()),'DM_READBACK')
+            self.work_state(mid,state,effect['messageId'])
             self.advance(seq);return

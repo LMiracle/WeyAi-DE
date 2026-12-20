@@ -29,6 +29,20 @@ async function run(){
     if(hold&&tenant==='a'){const gate=hold;hold=null;gate.started();await gate.wait}
     return route.fulfill({json});
    }
+   if(url.pathname==='/api/retryKnowledge'){
+    assert.deepEqual(body,{id:'same',tenantId:'a',revision:worker.kbRevision,taskId:'attempt1'});
+    worker.kbRetryTask=null;worker.lifecycleError=null;return route.fulfill({json:{status:'pending'}});
+   }
+   if(url.pathname==='/api/kbPolicy'){
+    const remove=worker.kbRevision===1
+    assert.deepEqual(body,{id:'same',tenantId:'a',user:remove?'':'AccountQA',revision:worker.kbRevision,libraries:remove?[]:['manual','guide']});
+    worker.lifecycleOp='kbPolicy';return route.fulfill({json:{status:'pending'}});
+   }
+   if(['/api/replaceKey','/api/archiveEmployee'].includes(url.pathname)){
+    const rotate=url.pathname==='/api/replaceKey';
+    assert.deepEqual(body,{id:'same',tenantId:'a',...(rotate?{revision:0,apiKey:'isolated-qa-value'}:{})});
+    worker.lifecycleOp=rotate?'replaceKey':'archiveEmployee';return route.fulfill({json:{status:'pending'}});
+   }
    if(['/api/revokeModel','/api/grantModel'].includes(url.pathname)){
     assert.deepEqual(body,{tenantId:'a',id:'same'});
     worker.modelGrant=url.pathname==='/api/revokeModel'?'pending':'granted';
@@ -60,6 +74,26 @@ async function run(){
   assert.equal(await button('暂停').count(),0);
   Object.assign(worker,{status:'paused',runtimeStatus:'paused',modelGrant:'revoked'});await poll();
   assert.equal(await button('恢复').count(),0);
+  Object.assign(worker,{taskStage:'paused',modelName:'openai/gpt-6.2-sol',keyRevision:0,kbRevision:0,kbLibraries:[]});await poll();
+  await card.getByLabel('员工上游用户 ID').fill('AccountQA');await card.getByLabel('授权库 ID，逗号分隔').fill('manual，guide');
+  for(const [i,action] of ['保存知识库授权','撤销知识库授权'].entries()){
+   page.once('dialog',d=>d.accept());await button(action).click();await card.getByText(/更新知识库授权处理中/).waitFor();
+   assert.equal(await button('重新授权模型').count(),0);
+   Object.assign(worker,{kbRetryTask:'attempt1',lifecycleError:'KB_DELIVERY_FAILED'});await poll();
+   page.once('dialog',d=>d.accept());await button('重试知识库授权').click();await card.getByText(/更新知识库授权处理中/).waitFor();
+   assert.equal(await button('重试知识库授权').count(),0);
+   Object.assign(worker,{lifecycleOp:null,kbRevision:i+1,kbLibraries:i?[]:['guide','manual']});await poll();
+  }
+  console.log('PASS knowledge grant/revoke and pending lock');
+  await card.locator('input[type=password]').fill('isolated-qa-value');await button('更换专属密钥').click();
+  await card.getByText(/更换密钥处理中/).waitFor();assert.equal(await card.locator('input').count(),0);
+  Object.assign(worker,{lifecycleOp:null,keyRevision:1});await poll();
+  page.once('dialog',d=>d.dismiss());await button('离职归档').click();assert.equal(worker.lifecycleOp,null);
+  page.once('dialog',d=>d.accept());await button('离职归档').click();await card.getByText(/离职归档处理中/).waitFor();
+  Object.assign(worker,{lifecycleOp:null,status:'retired',runtimeStatus:'retired'});await poll();
+  assert.match(await card.innerText(),/原节点工作区已保留/);assert.equal(await card.locator('button').count(),0);
+  Object.assign(worker,{status:'paused',runtimeStatus:'paused',modelName:'qwen3:4b',taskStage:'paused'});await poll();
+  console.log('PASS employee key replacement and archive confirmation');
   await button('重新授权模型').click();await button('恢复').waitFor();
   Object.assign(worker,{status:'running',runtimeStatus:'running'});await poll();
   console.log('PASS scoped revoke and regrant, no resume while revoked');

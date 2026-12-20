@@ -14,5 +14,5 @@ export function routeFrozenGroup(bytes,expected,room,event,detail={}){
   const ids=new Set();for(const e of c.employees){if(!keys(e,['id','aliases'])||!id(e.id)||ids.has(e.id)||!Array.isArray(e.aliases)||e.aliases.length>8||e.aliases.some(a=>typeof a!=='string'||!a.trim()||a!==a.trim()||a.normalize('NFKC')!==a||a.length>48||/[@;,，；:：、"`“”「」『』\p{C}]/u.test(a)))return quiet;ids.add(e.id)}
   if(!ids.has(expected.employee)||(c.contactId!==null&&!ids.has(c.contactId))||!event||typeof event.text!=='string'||event.text.length>4000)return quiet;
   // Filter inside the single parser: indices must still refer to original clauses.
-  return groupDecision({employeeId:expected.employee,config:c,room,event},{freeAddress:detail.freeAddress===true,namedMentions:detail.namedMentions===true,mentionsOnly:s.mode==='mentions_only',clauseIndices:detail.clauseIndices===true});
+  return groupDecision({employeeId:expected.employee,config:c,room,event},{openRoom:detail.openRoom===true,freeAddress:detail.freeAddress===true,namedMentions:detail.namedMentions===true,mentionsOnly:s.mode==='mentions_only',clauseIndices:detail.clauseIndices===true});
 }

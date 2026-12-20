@@ -1,0 +1,18 @@
+--- a/server/src/agents/runtime/server.ts
++++ b/server/src/agents/runtime/server.ts
+@@ -1,2 +1,12 @@
+   const row=result.rows[0], base={workspace:c.companyId,employee:c.sub,computer:c.computerId,assignment:c.assignmentId,group:room,next:row.next,...(versioned && after !== null ? {basis:row.basis} : {})}
+-  if (after === null) { res.json(base); return }
++  if (after === null) {
++    const extra=await pool.query(`SELECT s.conversation_id AS room,s.joined_after AS start,
++      (SELECT json_agg(json_build_object('id',a.employee,'name',x.name,'role',x.role) ORDER BY a.employee)
++         FROM de_group_seats a JOIN participants x ON x.company_id=a.company_id AND x.id=a.employee
++         JOIN conversation_members cm ON cm.company_id=a.company_id AND cm.conversation_id=a.conversation_id AND cm.participant_id=a.employee
++         WHERE a.company_id=s.company_id AND a.conversation_id=s.conversation_id AND x.departed_at IS NULL AND x.kind='agent') AS roster,
++      COALESCE((SELECT max(sequence) FROM messages WHERE company_id=s.company_id AND conversation_id=s.conversation_id),0) AS tail
++      FROM de_group_seats s JOIN conversation_members m ON m.company_id=s.company_id AND m.conversation_id=s.conversation_id AND m.participant_id=s.employee
++      JOIN participants p ON p.company_id=s.company_id AND p.id=s.employee AND p.departed_at IS NULL
++      WHERE s.company_id=$1 AND s.employee=$2 AND s.conversation_id<>$3 AND p.runtime_assignment_id=$4 AND p.computer_id=$5
++      ORDER BY s.conversation_id`,[c.companyId,c.sub,room,c.assignmentId,c.computerId])
++    res.json({...base,rooms:extra.rows});return
++  }

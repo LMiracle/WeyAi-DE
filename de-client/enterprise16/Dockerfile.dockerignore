@@ -1,5 +1,6 @@
 **
 !de-client/enterprise16/worker16.py
+!de-client/enterprise16/knowledge26.py
 !de-client/enterprise16/sheet16.py
 !de-client/enterprise16/lineplan16.py
 !dist/enterprise16-deps/**

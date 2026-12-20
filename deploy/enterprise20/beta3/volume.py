@@ -50,7 +50,8 @@ def restore(write):
                 check(item.isfile() and item.size<=64*1024*1024)
                 meta=json.load(stream(tar,item))
                 check(meta['schema']==1 and meta['release']==os.environ['RELEASE'] and meta['entries']==index)
-                check(meta['source']!=os.environ['TARGET'] and re.fullmatch('debeta2[a-z0-9]{2,24}',meta['source']))
+                prefix={'4c71dadc7565f08f4c4adb0845efc3fc92b4ccd8d158db812c7ffd56595be06c':'derc2','0e4d47864053effb90e2916c0bf0f44ebdcab3cc401dbff0b60e815f40c399ff':'derc3'}.get(meta['release'],'debeta2')
+                check(meta['source']!=os.environ['TARGET'] and re.fullmatch(prefix+'[a-z0-9]{2,24}',meta['source']))
                 check(all(r in index for r in ROLES) and 'wrap/de_slot_wrap' in index and 'server/org.sqlite' in index)
                 complete=True;continue
             name=item.name;parts=PurePosixPath(name).parts
