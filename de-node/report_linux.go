@@ -15,23 +15,28 @@ import (
 )
 
 type report struct {
-	Preparation     *poolResult `json:"preparation,omitempty"`
-	Prepared        []string    `json:"preparedTenants,omitempty"`
-	Hostname        string      `json:"hostname"`
-	OS              string      `json:"os"`
-	Kernel          string      `json:"kernel"`
-	Arch            string      `json:"arch"`
-	IP              string      `json:"ip"`
-	DockerVersion   string      `json:"dockerVersion"`
-	DockerStatus    string      `json:"dockerStatus"`
-	Version         string      `json:"version"`
-	CPUCount        int         `json:"cpuCount"`
-	MemoryTotal     uint64      `json:"memoryTotal"`
-	MemoryAvailable uint64      `json:"memoryAvailable"`
-	DiskTotal       uint64      `json:"diskTotal"`
-	DiskAvailable   uint64      `json:"diskAvailable"`
-	Uptime          uint64      `json:"uptime"`
-	CPUPercent      float64     `json:"cpuPercent"`
+	HostName        string       `json:"hostName,omitempty"`
+	HostOS          string       `json:"hostOS,omitempty"`
+	HostIP          string       `json:"hostIP,omitempty"`
+	Instances       []instance44 `json:"instances,omitempty"`
+	Ready           bool         `json:"ready,omitempty"`
+	Preparation     *poolResult  `json:"preparation,omitempty"`
+	Prepared        []string     `json:"preparedTenants,omitempty"`
+	Hostname        string       `json:"hostname"`
+	OS              string       `json:"os"`
+	Kernel          string       `json:"kernel"`
+	Arch            string       `json:"arch"`
+	IP              string       `json:"ip"`
+	DockerVersion   string       `json:"dockerVersion"`
+	DockerStatus    string       `json:"dockerStatus"`
+	Version         string       `json:"version"`
+	CPUCount        int          `json:"cpuCount"`
+	MemoryTotal     uint64       `json:"memoryTotal"`
+	MemoryAvailable uint64       `json:"memoryAvailable"`
+	DiskTotal       uint64       `json:"diskTotal"`
+	DiskAvailable   uint64       `json:"diskAvailable"`
+	Uptime          uint64       `json:"uptime"`
+	CPUPercent      float64      `json:"cpuPercent"`
 }
 
 func localIP(s string) bool {

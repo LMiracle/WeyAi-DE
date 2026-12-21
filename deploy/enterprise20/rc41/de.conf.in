@@ -53,6 +53,7 @@ server {
     proxy_ssl_verify on;
     proxy_ssl_trusted_certificate /data/weyai-de/control/ca;
     location = /admin { return 308 /admin/; }
+    location = /admin/servers { proxy_pass https://127.0.0.1:19771/servers; }
     location = /admin/ { proxy_pass https://127.0.0.1:19771/; }
     location ^~ /admin/api/ { proxy_pass https://127.0.0.1:19771/api/; }
     location /admin/ { return 404; }

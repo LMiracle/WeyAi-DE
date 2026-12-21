@@ -55,7 +55,16 @@ def verify(key,signature,raw):
 def validate_report(data):
     strings={'hostname','os','kernel','arch','ip','dockerVersion','dockerStatus','version'}
     numbers={'memoryTotal','memoryAvailable','diskTotal','diskAvailable','cpuCount','uptime'}
-    check(type(data) is dict and set(data)-{'preparedTenants','preparation'}==strings|numbers|{'cpuPercent'})
+    check(type(data) is dict and set(data)-{'preparedTenants','preparation','instances','ready','hostName','hostOS','hostIP'}==strings|numbers|{'cpuPercent'})
+    if 'ready' in data:check(type(data['ready']) is bool)
+    for key in ('hostName','hostOS','hostIP'):
+        if key in data:check(type(data[key]) is str and data[key].isprintable() and len(data[key])<=128)
+    if 'instances' in data:
+        check(type(data['instances']) is list and len(data['instances'])<=150)
+        for item in data['instances']:
+            check(type(item) is dict and set(item)=={'id','employee','tenant','image','state','health'})
+            check(all(type(x) is str and len(x)<=128 and x.isprintable() for x in item.values()))
+            check(re.fullmatch('[0-9a-f]{64}',item['id']) and re.fullmatch('sha256:[0-9a-f]{64}',item['image']))
     if 'preparedTenants' in data:
         prepared=data['preparedTenants']
         check(data['version']=='2.0.0-rc.4.2' and type(prepared) is list and len(prepared)<=128 and all(type(x) is str and re.fullmatch('[a-f0-9]{32}',x) for x in prepared) and len(set(prepared))==len(prepared))

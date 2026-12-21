@@ -158,6 +158,9 @@ func preflight(client *ssh.Client) (Report, error) {
 	return parse(output.Bytes())
 }
 func run() error {
+	if len(os.Args) == 3 && os.Args[1] == "managed" {
+		return managed(os.Args[2])
+	}
 	if len(os.Args) != 2 && !(len(os.Args) == 5 && (os.Args[2] == "stage" || os.Args[2] == "stage-native")) &&
 		!(len(os.Args) == 4 && os.Args[2] == "install") {
 		return errPolicy

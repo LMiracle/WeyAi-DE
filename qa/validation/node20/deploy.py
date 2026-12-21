@@ -25,10 +25,11 @@ close4=sys.argv[1:]==['--rc4-close']
 apply4=close4 or fail4 or sys.argv[1:]==['--rc4-apply']
 snap4=apply4 or sys.argv[1:]==['--rc4-snapshot']
 scope42=sys.argv[1:]==['--scope42']
-auto42=scope42 or sys.argv[1:]==['--auto42']
+monitor44=sys.argv[1:]==['--monitor44']
+auto42=monitor44 or scope42 or sys.argv[1:]==['--auto42']
 pool42=auto42 or sys.argv[1:]==['--pool42']
 probe4=pool42 or snap4 or sys.argv[1:]==['--rc4-check']
-server='weyai-de16-server:pool42' if pool42 else 'weyai-de16-server:rc4apply' if apply4 else 'weyai-de16-server:rc4snap' if snap4 else 'weyai-de16-server:rc4check' if probe4 else 'weyai-de16-server:kb28' if retry28 else 'weyai-de16-server:kb27' if kb27 else 'sha256:8648a6eab10b0342e21e8381b9e134d80b96e8d0e4189aea65c82ced6765eef4' if load25 else 'weyai-de16-server:life25' if life else 'weyai-de16-server:govern24' if '--grant' in sys.argv else 'weyai-de16-server:claim23' if cutover else 'weyai-de16-server:copy23' if copy23 else 'weyai-de16-server:freeze23' if freeze else 'weyai-de16-server:pause23' if migration else 'weyai-de16-server:nodegrant20'
+server='weyai-de16-server:console44' if monitor44 else 'weyai-de16-server:pool42' if pool42 else 'weyai-de16-server:rc4apply' if apply4 else 'weyai-de16-server:rc4snap' if snap4 else 'weyai-de16-server:rc4check' if probe4 else 'weyai-de16-server:kb28' if retry28 else 'weyai-de16-server:kb27' if kb27 else 'sha256:8648a6eab10b0342e21e8381b9e134d80b96e8d0e4189aea65c82ced6765eef4' if load25 else 'weyai-de16-server:life25' if life else 'weyai-de16-server:govern24' if '--grant' in sys.argv else 'weyai-de16-server:claim23' if cutover else 'weyai-de16-server:copy23' if copy23 else 'weyai-de16-server:freeze23' if freeze else 'weyai-de16-server:pause23' if migration else 'weyai-de16-server:nodegrant20'
 tag='denodeqa-'+secrets.token_hex(8)
 env=dict(os.environ,DE_INTERNAL_TOKEN=secrets.token_hex(32),DE_BOOTSTRAP_TOKEN=secrets.token_hex(32),DE_IM_SIGNING_KEY='')
 password=secrets.token_urlsafe(22)
@@ -142,7 +143,9 @@ def main(home):
         (private/'wrap2').write_bytes(secrets.token_bytes(32));extras=['-v',str(private/'wrap2')+':'+wrap+'2:ro']
         pub2=docker('run','--rm','-i','--network','none','--entrypoint','node','-v',str(private/'wrap2')+':/run/secrets/de_slot_wrap:ro',server,'/enterprise/grant16.mjs','public',stdin=b'{}')
         assert pub2!=public;(home/(node_id+'.'+second+'.pub')).write_text(pub2)
-    agent=launch('node',*extras,'--user','0','--entrypoint','python3','--cap-drop','ALL','--security-opt','no-new-privileges','-v','/var/run/docker.sock:/var/run/docker.sock','-v',str(private/'wrap')+':'+wrap+':ro','-v',str(home/'ca')+':/ca:ro','-v',str(ROOT/'dist/node20'/('de-node-rc42' if pool42 else 'de-node-rc4apply' if apply4 else 'de-node-rc4snap' if snap4 else 'de-node-rc4' if probe4 else 'de-node-kb27' if kb27 else 'de-node-life25' if life or load25 else 'de-node-claim23' if cutover else 'de-node-copy23' if copy23 else 'de-node-freeze23' if freeze else 'de-node-n2'))+':/node:ro',server,'-B','-c','import time;time.sleep(1800)' if soak else 'import time;time.sleep(600)')
+    if monitor44:
+        extras=['-e','DE_POOL_RELAY='+docker('inspect','-f','{{.Name}}',edge).lstrip('/'),'-e','DE_HOST_NAME=host44','-e','DE_HOST_OS=Ubuntu-24.04']
+    agent=launch('node',*extras,'--user','0','--entrypoint','python3','--cap-drop','ALL','--security-opt','no-new-privileges','-v','/var/run/docker.sock:/var/run/docker.sock','-v',str(private/'wrap')+':'+wrap+':ro','-v',str(home/'ca')+':/ca:ro','-v',str(ROOT/'dist/rc44/de-node' if monitor44 else ROOT/'dist/node20'/('de-node-rc42' if pool42 else 'de-node-rc4apply' if apply4 else 'de-node-rc4snap' if snap4 else 'de-node-rc4' if probe4 else 'de-node-kb27' if kb27 else 'de-node-life25' if life or load25 else 'de-node-claim23' if cutover else 'de-node-copy23' if copy23 else 'de-node-freeze23' if freeze else 'de-node-n2'))+':/node:ro',server,'-B','-c','import time;time.sleep(1800)' if soak else 'import time;time.sleep(600)')
     config:dict=dict(network=tag,imageId=worker,socket='/var/run/docker.sock',slotWrapPath=wrap,env={'DE_INTERNAL_TOKEN':secrets.token_hex(32),'DE_IM_URL':'https://edge:8443','DE_IM_CA_B64':base64.b64encode((private/'edge.crt').read_bytes()).decode(),'DE_MODEL_URL':'http://host.docker.internal:11434','DE_LOCAL_MODELS':'qwen2.5:1.5b'},nanoCPUs=1000000000,memory=1073741824,pidsLimit=256)
     docker('exec',agent,'python3','-B','-c',"""import ssl,urllib.request as u,urllib.error,socket
 try: socket.gethostbyname('im');raise AssertionError('IM should not be reachable directly')
@@ -176,6 +179,11 @@ except u.URLError as e:assert isinstance(e.reason,ssl.SSLCertVerificationError),
     if '--ui' in sys.argv:assert browser(True)['ok'];print('PASS real admin UI onset and receipt readback')
     ids=docker('ps','-q','--filter','label=de.node='+node_id).splitlines();assert len(ids)==1
     assert set(json.loads(docker('inspect','-f','{{json .NetworkSettings.Networks}}',ids[0])))=={tag}
+    if monitor44:
+        cycle();report=api('serverOverview');n,=report['nodes'];e,=n['employees']
+        assert n['report']['hostName']=='host44' and n['report']['ready'] and n['status']=='online'
+        assert e['instance']['id'].startswith(ids[0]) and e['instance']['state']=='running' and e['instance']['health']=='healthy' and e['instance']['image']==worker
+        assert args['apiKey'] not in json.dumps(report);print('PASS live signed host + actual employee Docker health and pinned image, no grant leak');return
     docker('exec',ids[0],'python3','-B','-c',"""import ssl,urllib.request as u,os,base64
 ctx=ssl.create_default_context(cadata=base64.b64decode(os.environ['DE_IM_CA_B64']).decode())
 for endpoint,code in [('enroll',404),('sync',404),('api/auth/me',404),('runtime/cli',401)]:
@@ -621,7 +629,7 @@ assert hmac.compare_digest(raw,sys.stdin.buffer.read())""",stdin=replacement.enc
         assert not external
         target=scoped('nodeInvite',name='QA destination')
         dest_id=target['nodeId']
-        dest=launch('dest','--user','0','--entrypoint','python3','--cap-drop','ALL','--security-opt','no-new-privileges','-v','/var/run/docker.sock:/var/run/docker.sock','-v',str(private/'wrap')+':'+wrap+':ro','-v',str(home/'ca')+':/ca:ro','-v',str(ROOT/'dist/node20'/('de-node-rc42' if pool42 else 'de-node-rc4apply' if apply4 else 'de-node-rc4snap' if snap4 else 'de-node-rc4' if probe4 else 'de-node-kb27' if kb27 else 'de-node-life25' if life or load25 else 'de-node-claim23' if cutover else 'de-node-copy23' if copy23 else 'de-node-freeze23' if freeze else 'de-node-n2'))+':/node:ro',server,'-B','-c','import time;time.sleep(1800)' if soak else 'import time;time.sleep(600)') if copy23 else agent
+        dest=launch('dest','--user','0','--entrypoint','python3','--cap-drop','ALL','--security-opt','no-new-privileges','-v','/var/run/docker.sock:/var/run/docker.sock','-v',str(private/'wrap')+':'+wrap+':ro','-v',str(home/'ca')+':/ca:ro','-v',str(ROOT/'dist/rc44/de-node' if monitor44 else ROOT/'dist/node20'/('de-node-rc42' if pool42 else 'de-node-rc4apply' if apply4 else 'de-node-rc4snap' if snap4 else 'de-node-rc4' if probe4 else 'de-node-kb27' if kb27 else 'de-node-life25' if life or load25 else 'de-node-claim23' if cutover else 'de-node-copy23' if copy23 else 'de-node-freeze23' if freeze else 'de-node-n2'))+':/node:ro',server,'-B','-c','import time;time.sleep(1800)' if soak else 'import time;time.sleep(600)') if copy23 else agent
         assert isinstance(config['env'],dict)
         packet=dict(invite={k:target[k] for k in ('tenantId','nodeId','token')},policy=dict(config,env=dict(config['env'],DE_INTERNAL_TOKEN=secrets.token_hex(32))))
         docker('exec','-i',dest,'python3','-IB','-c',"import os,json,sys;os.umask(0o077);os.mkdir('/destination');[json.dump(v,open('/destination/'+k,'x')) for k,v in json.load(sys.stdin).items()]",stdin=json.dumps(packet).encode())

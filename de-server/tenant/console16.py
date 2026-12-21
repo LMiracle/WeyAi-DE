@@ -47,7 +47,7 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
         deployment=Placement(control.fleet,tasks,os.environ['DE_NODE_IMAGE'])
         def eligible(n):
             r=n['report']
-            return n['status']=='online' and r.get('dockerStatus')=='running' and r['memoryAvailable']>=536870912 and r['diskAvailable']>=1073741824
+            return n['status']=='online' and servers.admitted(n['nodeId']) and r.get('dockerStatus')=='running' and r['memoryAvailable']>=536870912 and r['diskAvailable']>=1073741824
         def choose(tenant,requested=None):
             pool=nodes.available(tenant)
             if requested is not None:pool=[n for n in pool if n['nodeId']==requested]
@@ -149,6 +149,8 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
         except (OSError, ValueError, TimeoutError):
             return 'pending'
 
+    from servers44 import Servers
+    servers=Servers(org,nodes,control.fleet,deployment)
     def dispatch(token, op, body):
         nonlocal revision
         if op=='serviceScope':
@@ -193,6 +195,7 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
             return issue(org,token,body)
         if op=='nodeAccess':
             t=org.scoped_operator(token,body)['tenant']
+            if body.get('enabled') is True and not servers.admitted(body.get('nodeId')):raise ValueError('HOST_NOT_READY')
             if not deployment:raise ValueError('NODE_DISABLED')
             if body.get('enabled') is True and not body.get('prepare'):
                 recipient_for(t,body.get('nodeId'))
@@ -330,8 +333,8 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
             self.wfile.write(data)
 
         def do_GET(self):
-            if self.path == '/':
-                data = Path(__file__).with_name('admin16.html').read_bytes()
+            if self.path in ('/','/servers','/servers/'):
+                data = Path(__file__).with_name('admin16.html' if self.path=='/' else 'servers44.html').read_bytes()
                 self.send_response(200)
                 self.send_header('Content-Type','text/html; charset=utf-8')
                 self.send_header('Cache-Control','no-store')
@@ -346,7 +349,7 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
 
         def do_POST(self):
             node=self.path in ('/node/register','/node/recover','/node/report','/node/poll','/node/receipt','/node/chunk')
-            if (node or self.path.startswith('/api/nodeInstall') or self.path in ('/api/nodeAccess','/api/applyUpgrade','/api/snapshotUpgrade','/api/checkUpgrade','/api/retryKnowledge','/api/kbPolicy','/api/replaceKey','/api/archiveEmployee','/api/nodeMigrate','/api/nodeAbortMigration','/api/nodeInvite','/api/nodeRevoke','/api/nodeList','/api/nodeProbe','/api/clientProfile')) and not isinstance(self.connection,ssl.SSLSocket):
+            if (node or self.path.startswith('/api/server') or self.path.startswith('/api/nodeInstall') or self.path in ('/api/nodeAccess','/api/applyUpgrade','/api/snapshotUpgrade','/api/checkUpgrade','/api/retryKnowledge','/api/kbPolicy','/api/replaceKey','/api/archiveEmployee','/api/nodeMigrate','/api/nodeAbortMigration','/api/nodeInvite','/api/nodeRevoke','/api/nodeList','/api/nodeProbe','/api/clientProfile')) and not isinstance(self.connection,ssl.SSLSocket):
                 return self.reply(403,dict(error='NODE_TLS_REQUIRED'))
             if not node and not re.fullmatch('/api/[A-Za-z]+', self.path):
                 return self.reply(404, dict(error='NOT_FOUND'))
@@ -377,11 +380,17 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
                     op=self.path[5:]
                     result=login.request(op,auth[7:],body) if login else None
                     principal=bootstrap if login else auth[7:]
-                    if op=='nodeProbe':
+                    if op in ('serverTest','serverDeploy','serverOverview'):
+                        if org.auth(principal)['role']!='platform':raise ValueError('FORBIDDEN')
+                    elif op=='nodeProbe':
                         if set(body)!={'tenantId','target'}:raise ValueError('INVALID_REQUEST')
                         tenant=org.scoped_operator(principal,body)['tenant']
                     elif result is None:result=dispatch(principal,op,body)
-                if op=='nodeProbe':
+                if op in ('serverTest','serverDeploy','serverOverview'):
+                    result=servers.overview(principal) if op=='serverOverview' else servers.request(principal,op,body)
+                    with lock:
+                        if login:login.request(op,auth[7:],{})
+                elif op=='nodeProbe':
                     from preflight20 import probe
                     result=probe(tenant,body['target'])
                     with lock:

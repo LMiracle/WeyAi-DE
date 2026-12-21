@@ -198,6 +198,7 @@ func (n *nodeSession) send(path string, metrics *report, result *receipt, reply 
 func (n *nodeSession) heartbeat() error { return n.reportPool(nil) }
 func (n *nodeSession) reportPool(result *poolResult) error {
 	m := collect(n.c.ip)
+	observe44(n, &m)
 	m.Preparation = result
 	if n.c.policy != "" {
 		files, _ := filepath.Glob(n.c.policy + ".*")
