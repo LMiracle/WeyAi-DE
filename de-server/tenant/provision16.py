@@ -66,6 +66,9 @@ class Provision:
     def __init__(self,data):
         self.models=os.getenv('DE_LOCAL_MODELS','qwen2.5:1.5b').split(',')
         if not self.models or not set(self.models)<={'qwen2.5:1.5b','qwen3:4b'}:raise ValueError('MODEL_CONFIG')
+        if os.getenv('DE_REMOTE_ONLY')=='1':
+            if not os.getenv('DE_WEYTOKEN_URL'):raise ValueError('MODEL_CONFIG')
+            self.models=[]
         self.fleet=Fleet(data/'fleet.sqlite',list(filter(None,os.getenv('DE_SLOTS','').split(','))))
 
         self.provider=Provider(self.fleet)
@@ -237,8 +240,7 @@ class Provision:
                     raise ValueError('INVALID_REQUEST')
                 if ((model.startswith('openai/') or workspace) and not wey) or 'tool-bash' in plugins:raise ValueError('NODE_MODEL_UNAVAILABLE')
                 if wey:
-                    from provider16 import recipient
-                    profile.update(nodeRecipient=recipient(node),weyEndpoint=self.provider.route())
+                    profile.update(nodeRecipient=self.provider.execution_recipient(t,node),weyEndpoint=self.provider.route())
                     if expected_url!=profile['weyEndpoint'] and (expected_url is not None or self.provider.managed()):raise ValueError('STALE')
                     if workspace:profile['dshWorkspace']=True
                 if not hasattr(self,'allocate_node'):raise ValueError('NODE_DISABLED')

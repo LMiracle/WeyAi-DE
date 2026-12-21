@@ -24,7 +24,7 @@ class Placement:
 
     def submit(self,slot,op,boot):
         tenant,employee=slot['tenant'],slot['id'];profile=slot['profile'];node=profile['nodeId']
-        if profile['imageId']!=self.image:raise ValueError('NODE_IMAGE_DRIFT')
+        if op=='activate' and profile['imageId']!=self.image:raise ValueError('NODE_IMAGE_DRIFT')
         with self.fleet.transaction() as db:
             previous=db.execute('SELECT * FROM placements20 WHERE tenant=? AND employee=?',(tenant,employee)).fetchone()
             if previous and previous['stage']=='pending':
@@ -39,7 +39,8 @@ class Placement:
             if not previous:request=profile['requestId']
             else:request=secrets.token_hex(16)
             # enqueue is idempotent. Only the task store holds a sealed copy of the boot packet.
-            job=self.tasks.enqueue(tenant,node,employee,assignment,self.image,op,boot,request)
+            wire='resumeUpgrade' if op=='resume' and previous and previous['operation']=='upgradeApply' else op
+            job=self.tasks.enqueue(tenant,node,employee,assignment,profile['imageId'],wire,boot,request)
             db.execute('''INSERT INTO placements20(tenant,employee,node,assignment,task,operation,stage)
               VALUES(?,?,?,?,?,?,'pending') ON CONFLICT(employee) DO UPDATE SET task=excluded.task,
               operation=excluded.operation,stage='pending',error='' ''',
@@ -62,7 +63,7 @@ class Placement:
                 db.execute("UPDATE slots SET modelGrant='pending' WHERE tenant=? AND id=?",(t,e))
             if row['stage']=='pending':return dict(id=e,status='pending',modelGrant='pending',taskId=row['task'])
         # Keep revocation pending even when the node is offline. Replay the same request after a crash.
-        job=self.tasks.enqueue(t,row['node'],e,row['assignment'],self.image,'pause',{},'revoke:'+row['task'])
+        job=self.tasks.enqueue(t,row['node'],e,row['assignment'],slot['profile']['imageId'],'pause',{},'revoke:'+row['task'])
         with self.fleet.transaction() as db:
             if not db.execute("UPDATE placements20 SET operation='pause',task=?,stage='pending',error='' WHERE tenant=? AND employee=? AND task=?",
                               (job['taskId'],t,e,row['task'])).rowcount:raise ValueError('STALE')

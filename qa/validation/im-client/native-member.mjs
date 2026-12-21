@@ -32,7 +32,16 @@ const {direct}=await enroll('agentA','alice')
 await enroll('agentB','bob')
 const people=await call('/api/participants')
 assert.equal(people.find(x=>x.id==='alice').department,'部门')
-assert(people.some(x=>x.id==='agentA')&&!people.some(x=>x.id==='agentB'||x.id==='other'||'systemPrompt' in x))
+assert(people.some(x=>x.id==='agentA')&&!people.some(x=>x.id==='other'||'systemPrompt' in x))
+for(const person of ['alice','bob','carol']){
+ const roster=await call('/api/participants',person),team=(await call(rooms,person)).find(x=>x.id===group)
+ for(const agent of ['agentA','agentB']){
+  const author=roster.find(x=>x.id===agent);assert(author&&author.kind==='agent','missing shared group author: '+person+' / '+agent)
+  assert(team.members.includes(agent));assert(!('owner' in author||'token' in author||'systemPrompt' in author))
+ }
+}
+assert(!(await call('/api/participants','other')).some(x=>x.id==='agentA'))
+console.log('PASS shared employee authors for group members, no cross-company projection')
 assert.deepEqual((await call(rooms)).map(x=>x.id).sort(),[group,direct].sort())
 const dm=rooms+'/'+direct+'/messages',chat=rooms+'/'+group+'/messages'
 for(const id of ['bob','other'])await call(dm,id,undefined,404)

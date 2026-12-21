@@ -19,6 +19,7 @@ const nid = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 
 type object = map[string]any
 type fixture struct {
+	imageLabels       map[string]string
 	config            Config
 	job               Assignment
 	volume, container object
@@ -57,7 +58,7 @@ func fake(t *testing.T) *fixture {
 		case op == "GET /networks/private":
 			out = object{"Name": "private", "Id": nid, "Driver": "bridge", "Internal": true, "Scope": "local"}
 		case op == "GET /images/"+image+"/json":
-			out = object{"Id": image, "Config": object{"Env": []string{"PATH=/usr/bin"}, "Entrypoint": []string{"/usr/bin/python3", "-B", "de-client/enterprise16/worker16.py"}, "WorkingDir": "/app", "Healthcheck": object{"Test": []string{"CMD", "probe"}}, "Volumes": object{"/data": object{}}}}
+			out = object{"Id": image, "Config": object{"Labels": f.imageLabels, "Env": []string{"PATH=/usr/bin"}, "Entrypoint": []string{"/usr/bin/python3", "-B", "de-client/enterprise16/worker16.py"}, "WorkingDir": "/app", "Healthcheck": object{"Test": []string{"CMD", "probe"}}, "Volumes": object{"/data": object{}}}}
 		case strings.HasPrefix(op, "GET /volumes/"):
 			if f.volume == nil {
 				w.WriteHeader(404)
@@ -139,6 +140,61 @@ func (f *fixture) client(t *testing.T) *Client {
 		t.Fatal(e)
 	}
 	return c
+}
+func TestStableVolume(t *testing.T) {
+	f := fake(t)
+	c := f.client(t)
+	ctx := context.Background()
+	if _, err := c.Ensure(ctx, f.job); err != nil {
+		t.Fatal(err)
+	}
+	labels := f.volume["Labels"].(object)
+	if labels["de.volume"] != "employee-v1" || labels["de.image"] != nil {
+		t.Fatal("volume is tied to image")
+	}
+	p, err := c.prepare(ctx, f.job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.labels["de.image"] = "sha256:" + strings.Repeat("d", 64)
+	if err = c.checkVolume(ctx, p, false); err != nil {
+		t.Fatal("compatible image rejected", err)
+	}
+	for _, k := range []string{"de.node", "de.tenant", "de.employee", "de.assignment", "de.managed", "de.volume"} {
+		prev := labels[k]
+		labels[k] = "wrong"
+		if !errors.Is(c.checkVolume(ctx, p, false), ErrConflict) {
+			t.Fatal("accepted drift", k)
+		}
+		labels[k] = prev
+	}
+	delete(labels, "de.volume")
+	labels["de.image"] = image
+	if !errors.Is(c.checkVolume(ctx, p, false), ErrConflict) {
+		t.Fatal("unapproved legacy reuse")
+	}
+	p.labels["de.image"] = image
+	if err = c.checkVolume(ctx, p, false); err != nil {
+		t.Fatal("existing legacy volume refused", err)
+	}
+}
+func TestPinnedGroupLabel(t *testing.T) {
+	f := fake(t)
+	ctx := context.Background()
+	c := f.client(t)
+	f.imageLabels = map[string]string{"io.weyai.worker.group": "2.0.0-rc.4.2-group.1"}
+	if _, e := c.Ensure(ctx, f.job); e != nil {
+		t.Fatal(e)
+	}
+	labels := f.container["Config"].(object)["Labels"].(object)
+	labels["io.weyai.worker.group"] = "2.0.0-rc.4.2-group.1"
+	if _, e := c.Observe(ctx, f.job); e != nil {
+		t.Fatal("pinned label refused", e)
+	}
+	labels["io.weyai.worker.group"] = "not-pinned"
+	if _, e := c.Observe(ctx, f.job); !errors.Is(e, ErrConflict) {
+		t.Fatal("drift not rejected")
+	}
 }
 func TestAllocation(t *testing.T) {
 	f := fake(t)

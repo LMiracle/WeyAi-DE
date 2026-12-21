@@ -48,8 +48,8 @@ class GroupTurn:
         if msg['author'] in msg['agents']:return None
         if basis['tail']!=seq and not (seq<basis['tail']<=seq+2 and basis.get('siblings') is True):return None
         request=dict(scope=self.scope,route=self.route,author=msg['author'],
-                     agents=msg['agents'],body=msg['body'],openRoom=self.open_room and not getattr(self.host,'external',False),
-                     freeAddress=hasattr(self.host,'dsh_group'))
+                     agents=msg['agents'],body=msg['body'],openRoom=self.open_room or getattr(self.host,'external',False),
+                     freeAddress=hasattr(self.host,'dsh_group') or getattr(self.host,'external',False))
         proc=subprocess.run(['node',str(ROUTER)],input=json.dumps(request).encode(),
                             capture_output=True,check=True,timeout=5)
         decision=json.loads(proc.stdout)
@@ -81,9 +81,7 @@ class GroupTurn:
             h._check(epoch)
         require(load(h.folder,h.pin)==h.profile,'PROFILE_DRIFT')
         if not self.claim(mid):return None
-        if getattr(h,'external',False):
-            answer='外部模型不接收群聊内容，请负责人私聊确认。'
-        elif decision['action']=='clarify':
+        if decision['action']=='clarify':
             answer='请明确要哪位同事处理，可以直接点名。'
         else:
             require(decision['action']=='work' and h.profile['model']=='local','GROUP_SCOPE')

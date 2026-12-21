@@ -59,7 +59,6 @@ def attach(host,model,boot):
     host.memory_status='ready' if enabled else 'external_off'
     def turn(mid,room,text,identity,group=True):
         nonlocal runtime,origin,step,generation,server,sid,resumed
-        require(not group or not model.external,'GROUP_SCOPE')
         key='de-'+hashlib.sha256(json.dumps([boot['tenant'],boot['employee'],group,room]+([boot['skillRevision']] if not group and boot.get('skillRevision') else [])).encode()).hexdigest()[:24]
         # Interrupted tool conversations may contain an unmatched call. Keep
         # the old SDK store for audit, but never resume/replay that command.

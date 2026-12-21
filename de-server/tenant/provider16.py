@@ -38,13 +38,14 @@ def crypto(op, **args):
         raise ValueError('KEY_UNAVAILABLE') from None
 
 
-def recipient(node):
+def recipient(node,tenant=None):
     from pathlib import Path
     try:
         if not re.fullmatch('[a-f0-9]{32}',node):raise ValueError()
         root=Path(os.environ['DE_NODE_PUBLIC_KEYS'])
         if not root.is_absolute():raise ValueError()
-        path=root/(node+'.pub')
+        if tenant is not None and not re.fullmatch('[a-f0-9]{32}',tenant):raise ValueError()
+        path=root/(node+('.'+tenant if tenant else '')+'.pub')
         if path.is_symlink() or not path.is_file() or path.stat().st_size>66:raise ValueError()
         value=path.read_text(encoding='ascii').strip()
         if not re.fullmatch('[0-9a-f]{64}',value) or int(value,16)==0:raise ValueError()
@@ -53,6 +54,12 @@ def recipient(node):
 
 
 class Provider:
+    from typing import Callable,Optional
+    recipient_resolver: Optional[Callable[[str,str],str]]=None
+    def execution_recipient(self,tenant,node):
+        resolve=self.recipient_resolver
+        return resolve(tenant,node) if resolve else recipient(node)
+
     def __init__(self, fleet):
         self.fleet = fleet
         with fleet.transaction() as db:
@@ -124,7 +131,7 @@ class Provider:
             return bool(db.execute('SELECT 1 FROM employee_grants16 WHERE tenant=? AND employee=? AND fingerprint=?',(tenant,employee,fp)).fetchone())
 
     def node_grant(self,tenant,employee,profile,packet):
-        target=recipient(profile['nodeId'])
+        target=self.execution_recipient(tenant,profile['nodeId'])
         if target!=profile['nodeRecipient']:raise ValueError('NODE_KEY_DRIFT')
         args=dict(scope=[tenant,employee,'gpt-6.2-sol',profile['weyEndpoint']],packet=packet,target=target)
         try:

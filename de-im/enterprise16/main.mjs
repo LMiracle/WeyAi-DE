@@ -114,6 +114,7 @@ async function sync(t,b){
       await participant(q,t,uid,label(m.name),'member','human',m.active)
       await q(`INSERT INTO de16_people(tenant,member,uid,name,department,active,credential,weysub,weyrev) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(tenant,member) DO UPDATE SET
         name=excluded.name,department=excluded.department,active=excluded.active,credential=excluded.credential,weysub=excluded.weysub,weyrev=excluded.weyrev`,[t,m.id,uid,m.name,m.departmentPath??m.department??'',m.active,m.active?digest:null,m.active?m.weySubject:null,m.active?m.weyRevision:null])
+      await q('UPDATE de16_people SET department_id=$3 WHERE tenant=$1 AND member=$2',[t,m.id,m.department??null])
     }
     await roster(q,t)
   })
@@ -221,7 +222,7 @@ async function chat(op,p,b){
   let room=group(t)
   if(b.employee!=null&&b.employee!==''){
     const a=await one('SELECT direct,retired FROM de16_agents WHERE tenant=$1 AND employee=$2 AND owner=$3',[t,id(b.employee),p.member])
-    need(a?.direct,404);need(!a.retired||op!=='send',409);room=a.direct
+    need(a?.direct,404);need(!a.retired||op!=='send',409);need(a.retired||await one('SELECT 1 WHERE de_serves($1,$2,$3,NULL)',[t,b.employee,p.uid]),403);room=a.direct
   }
   if(b.archive===true){
     need(op==='history'||op==='download',403)
@@ -281,7 +282,10 @@ app.get('/health',async(_,res)=>{await query('SELECT 1');need(await redis.ping()
 await query(`CREATE TABLE IF NOT EXISTS de_work_state(tenant text NOT NULL,room text NOT NULL,
   employee text NOT NULL,origin text NOT NULL,state text NOT NULL CHECK(state IN ('running','completed','failed')),
   reply text,updated_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(tenant,room,origin))`)
-app.use('/runtime',runtimeRouter)
+const {serviceScopes}=await import('./service-scope.mjs')
+const scopes=await serviceScopes({query,one,need,group,transaction})
+await query(`CREATE TABLE IF NOT EXISTS de_employee_presence(tenant text,employee text,state text NOT NULL,seen timestamptz NOT NULL,PRIMARY KEY(tenant,employee))`)
+app.use('/runtime',scopes.guard,runtimeRouter)
 let queue=Promise.resolve()
 await query(`ALTER TABLE de16_people ADD COLUMN IF NOT EXISTS weysub text, ADD COLUMN IF NOT EXISTS weyrev text;
   CREATE UNIQUE INDEX IF NOT EXISTS im_wey_subject ON de16_people(weysub)`)
@@ -293,7 +297,7 @@ function serialize(work){
 let revokeStale
 if(ssoKey?.trim().length>=32){
   const {startMemberApi}=await import('./member-api.mjs')
-  revokeStale=await startMemberApi({runtime:app,ssoKey,query,one,human,group,serialize,need,readonly:fs.existsSync('/app/member-readonly')})
+  revokeStale=await startMemberApi({runtime:app,scopes,ssoKey,query,one,human,group,serialize,need,readonly:fs.existsSync('/app/member-readonly')})
 }
 app.post(['/send','/member/send'],express.json({limit:'7mb',inflate:false}))
 app.post(['/:op','/member/:op'],express.json({limit:'3mb',inflate:false}),async(req,res,next)=>{
@@ -322,6 +326,15 @@ app.post(['/:op','/member/:op'],express.json({limit:'3mb',inflate:false}),async(
     if(op==='runtime-renew')return renew(id(b.tenant),b,token)
     need(timingSafeEqual(Buffer.from(hash(token)),Buffer.from(internal)),401)
     const t=id(b.tenant)
+    if(op==='employeePresence'){
+      need(Array.isArray(b.items)&&b.items.length<=1000&&b.items.every(x=>typeof x.id==='string'&&['running','paused','pending','offline','unknown'].includes(x.state)))
+      await query(`INSERT INTO de_employee_presence(tenant,employee,state,seen)
+        SELECT a.tenant,a.employee,p.state,now() FROM jsonb_to_recordset($2::jsonb) AS p(id text,state text)
+        JOIN de16_agents a ON a.tenant=$1 AND a.employee=p.id AND NOT a.retired
+        ON CONFLICT(tenant,employee) DO UPDATE SET state=excluded.state,seen=excluded.seen`,[t,JSON.stringify(b.items)])
+      return {ok:true}
+    }
+    if(op==='serviceScope'){const saved=await scopes.admin(t,b);if(b.rules)revokeStale?.(t,null,null,true);return saved}
     if(op==='sync')return sync(t,b)
     if(op==='enroll')return enroll(t,b)
     if(op==='retire')return retire(t,b)

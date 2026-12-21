@@ -15,21 +15,23 @@ import (
 )
 
 type report struct {
-	Hostname        string  `json:"hostname"`
-	OS              string  `json:"os"`
-	Kernel          string  `json:"kernel"`
-	Arch            string  `json:"arch"`
-	IP              string  `json:"ip"`
-	DockerVersion   string  `json:"dockerVersion"`
-	DockerStatus    string  `json:"dockerStatus"`
-	Version         string  `json:"version"`
-	CPUCount        int     `json:"cpuCount"`
-	MemoryTotal     uint64  `json:"memoryTotal"`
-	MemoryAvailable uint64  `json:"memoryAvailable"`
-	DiskTotal       uint64  `json:"diskTotal"`
-	DiskAvailable   uint64  `json:"diskAvailable"`
-	Uptime          uint64  `json:"uptime"`
-	CPUPercent      float64 `json:"cpuPercent"`
+	Preparation     *poolResult `json:"preparation,omitempty"`
+	Prepared        []string    `json:"preparedTenants,omitempty"`
+	Hostname        string      `json:"hostname"`
+	OS              string      `json:"os"`
+	Kernel          string      `json:"kernel"`
+	Arch            string      `json:"arch"`
+	IP              string      `json:"ip"`
+	DockerVersion   string      `json:"dockerVersion"`
+	DockerStatus    string      `json:"dockerStatus"`
+	Version         string      `json:"version"`
+	CPUCount        int         `json:"cpuCount"`
+	MemoryTotal     uint64      `json:"memoryTotal"`
+	MemoryAvailable uint64      `json:"memoryAvailable"`
+	DiskTotal       uint64      `json:"diskTotal"`
+	DiskAvailable   uint64      `json:"diskAvailable"`
+	Uptime          uint64      `json:"uptime"`
+	CPUPercent      float64     `json:"cpuPercent"`
 }
 
 func localIP(s string) bool {
@@ -87,7 +89,7 @@ func ticks() (total, idle uint64) {
 	return
 }
 func collect(ip string) report {
-	r := report{OS: runtime.GOOS, Arch: runtime.GOARCH, Version: "2.0.0", CPUCount: runtime.NumCPU(), Kernel: proc("sys/kernel/osrelease")}
+	r := report{OS: runtime.GOOS, Arch: runtime.GOARCH, Version: "2.0.0-rc.4.2", CPUCount: runtime.NumCPU(), Kernel: proc("sys/kernel/osrelease")}
 	r.Hostname, _ = os.Hostname()
 	if ip != "" && localIP(ip) {
 		r.IP = ip

@@ -81,3 +81,15 @@ func (c *Client) ImportEncrypted(ctx context.Context, a Assignment, id string, s
 	}
 	return c.importPinned(ctx, a, id, &b.Buffer)
 }
+
+// ImportSnapshot authenticates a local image transition, never a cross-node transfer.
+func (c *Client) ImportSnapshot(ctx context.Context, a Assignment, id string, src io.Reader, key []byte, s transfer.Scope) error {
+	if c.cfg.generation == "" || !validScope(a, id, s) || s.Source != a.NodeID || s.Target != a.ImageID || s.Assignment != a.AssignmentID {
+		return ErrInvalid
+	}
+	var b boundedStage
+	if e := transfer.Open(&b, src, key, s); e != nil {
+		return e
+	}
+	return c.importPinned(ctx, a, id, &b.Buffer)
+}

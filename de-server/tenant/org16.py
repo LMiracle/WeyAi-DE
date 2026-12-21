@@ -171,6 +171,12 @@ class Org:
                     if db.execute("SELECT 1 FROM fleet.slots WHERE tenant=? AND status!='retired' LIMIT 1",
                                   (key,)).fetchone():
                         raise ValueError('ACTIVE_EMPLOYEES')
+                if db.execute("SELECT 1 FROM sqlite_master WHERE name='node_default42'").fetchone():
+                    if db.execute("SELECT 1 FROM sqlite_master WHERE name='nodetasks20'").fetchone() and db.execute("SELECT 1 FROM nodetasks20 WHERE tenant=? AND status='pending'",(key,)).fetchone():raise ValueError('NODE_BUSY')
+                    db.execute('UPDATE node_default42 SET enabled=0 WHERE tenant=?',(key,))
+                    db.execute('DELETE FROM node_access42 WHERE tenant=?',(key,))
+                    db.execute("UPDATE node_prepare42 SET stage='cancelled' WHERE tenant=?",(key,))
+                    db.execute('UPDATE nodes20 SET revoked=1 WHERE tenant=? AND public_key IS NULL',(key,))
                 return {'id': key}
             if op.startswith('create'):
                 name = text(body['name'], 80, True).strip()

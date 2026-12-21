@@ -1,5 +1,6 @@
 # Local credentials for the DE-Server model integration test.
 /.env.test.local
+/docs/.env
 /.de-local/
 /.hermes/
 *.pem

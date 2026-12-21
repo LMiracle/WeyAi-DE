@@ -1235,7 +1235,7 @@ class Worker:
                     self.save(status='retired',retired=self.meta['retired']+[self.meta['boot']['employee']])
                     self.host=self.peer=self.direct=None
                 else: require(op in ('state','resume','restore'),'OPERATION')
-            result = dict(ok=True,status=self.meta['status'],used=0)
+            result = dict(ok=True,status=self.meta['status'],used=0,runtimeVersion='2.0.0-rc.4')
             if self.host:
                 unit,budget=self.host.bridge.cost
                 result.update(resident=self.meta['boot']['expires'] is None,reconnecting=self.reconnecting,leaseExpired=deadline(self.meta['boot'])<=time.time(),skillDigest=self.meta['boot'].get('skillDigest'),skillRevision=self.meta['boot'].get('skillRevision',0),dshWorkspace=self.meta['boot'].get('dshWorkspace',False),plugins=self.meta['boot'].get('plugins',[]),sealed='sealedGrant' in self.meta['boot'],pluginStatus=getattr(self.host,'plugin_status','pending'),memoryStatus=getattr(self.host,'memory_status','pending'))

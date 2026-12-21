@@ -51,6 +51,17 @@ async function run(){
    if(url.pathname==='/api/nodeAbortMigration'){
     aborts.push(body);worker.migration.stage='restoring';return route.fulfill({json:{id:'same',migrationId:'m1',stage:'restoring'}});
    }
+   if(url.pathname==='/api/applyUpgrade'){
+    assert.deepEqual(body,{id:'same',tenantId:'a',snapshot:'snap1'});worker.upgrade={stage:'pending',snapshot:'snap1'};return route.fulfill({json:{stage:'pending'}})
+   }
+   if(url.pathname==='/api/snapshotUpgrade'){
+    assert.deepEqual(body,{id:'same',tenantId:'a',probe:'check1'});
+    worker.snapshot={taskId:'snap1',probe:'check1',status:'pending'};return route.fulfill({json:{taskId:'snap1'}})
+   }
+   if(url.pathname==='/api/checkUpgrade'){
+    assert.deepEqual(Object.keys(body).sort(),['id','requestId','tenantId','version']);assert.equal(body.tenantId,'a');assert.equal(body.id,'same');assert.equal(body.version,'rc3');assert.match(body.requestId,/^[0-9a-f]{32}$/);
+    worker.upgradeCheck={taskId:'check1',version:'rc3',status:'pending'};return route.fulfill({json:{taskId:'check1'}});
+   }
    if(url.pathname==='/api/nodeMigrate'){
     posts.push(body);
     if(fail)return route.fulfill({status:503,json:{error:'PRIVATE_DETAIL'}});
@@ -70,6 +81,19 @@ async function run(){
   await picker.selectOption('a');await card.getByText('甲员工',{exact:false}).waitFor();
   assert.equal(await migrate.count(),0);
   const button=name=>card.getByRole('button',{name,exact:true});
+  Object.assign(worker,{workerImage:'sha256:'+'a'.repeat(64),upgradeVersions:['rc3'],taskStage:'running'});await poll();
+  await button('升级预检').click();await card.getByText(/等待节点预检/).waitFor();assert.equal(await button('升级预检').count(),0);
+  worker.upgradeCheck.status='ready';await poll();await card.getByText(/镜像预检通过，尚未升级/).waitFor();
+  assert.equal(await button('创建升级快照').count(),0);
+  Object.assign(worker,{status:'paused',runtimeStatus:'paused',taskStage:'paused'});await poll();
+  page.once('dialog',d=>d.accept());await button('创建升级快照').click();await card.getByText(/正在创建加密冷快照/).waitFor();
+  assert.equal(await button('恢复').count(),0);
+  worker.snapshot.status='snapshotted';await poll();await card.getByText(/加密快照已校验/).waitFor();
+  page.once('dialog',d=>d.accept());await button('确认换版').click();await card.getByText(/等待节点回执/).waitFor();assert.equal(await button('恢复').count(),0);
+  worker.upgrade.stage='upgraded';worker.upgradeCheck=null;await poll();await card.getByText(/换版成功/).waitFor();
+  worker.upgrade=null;console.log('PASS upgrade confirmation, pending lock and receipt');
+  console.log('PASS paused snapshot confirmation, scoped request, resume lock, receipt');
+  Object.assign(worker,{snapshot:null,status:'running',runtimeStatus:'running',taskStage:'running',workerImage:null,upgradeVersions:[],upgradeCheck:null});await poll();console.log('PASS scoped image check, pending lock, ready not upgraded');
   await button('撤销模型授权').click();await button('重试撤权').waitFor();
   assert.equal(await button('暂停').count(),0);
   Object.assign(worker,{status:'paused',runtimeStatus:'paused',modelGrant:'revoked'});await poll();

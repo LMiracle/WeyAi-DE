@@ -24,6 +24,10 @@ type localPolicy struct {
 	engine.Limits
 }
 
+func (p localPolicy) MarshalJSON() ([]byte, error) {
+	return json.Marshal(map[string]any{"network": p.Network, "imageId": p.Image, "socket": p.Socket, "slotWrapPath": p.Wrap, "env": p.Env, "nanoCPUs": p.NanoCPUs, "memory": p.Memory, "pidsLimit": p.PidsLimit})
+}
+
 var errPolicy = errors.New("invalid private node policy")
 
 func readPolicy(path string) (localPolicy, error) {
@@ -98,6 +102,19 @@ func (x *executor) execute(ctx context.Context, id identity, t task) (r receipt)
 		return
 	}
 	a := engine.Assignment{NodeID: id.Node, TenantID: id.Tenant, EmployeeID: t.Employee, AssignmentID: t.Assignment, ImageID: x.image}
+	if t.Op == "upgradeCheck" {
+		c, ok := x.engine.(*engine.Client)
+		req, valid := checkPayload(t)
+		if !ok || !valid {
+			return
+		}
+		r.Code = c.CheckReplacement(ctx, a, req.ContainerID, req.Target)
+		if r.Code == "" {
+			r.Status = "ready"
+			r.Container = req.ContainerID
+		}
+		return
+	}
 	if t.Op == "isolate" {
 		c, ok := x.engine.(*engine.Client)
 		if !ok {
@@ -159,7 +176,12 @@ func (x *executor) execute(ctx context.Context, id identity, t task) (r receipt)
 				r.Code = "ADDRESS_INVALID"
 				return
 			}
-			status, busy := x.command(ctx, addr, t)
+			// First resume after cutover must preserve the paused inbox cursor.
+			cmd := t
+			if t.Op == "resumeUpgrade" {
+				cmd.Op = "restore"
+			}
+			status, busy := x.command(ctx, addr, cmd)
 			if !busy {
 				if status == "" {
 					r.Code = "WORKER_FAILED"

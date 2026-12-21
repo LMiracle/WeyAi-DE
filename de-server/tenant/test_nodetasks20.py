@@ -56,6 +56,142 @@ class Queue(unittest.TestCase):
         fields.update(changes)
         return self.send(seq, '/node/receipt', **fields)
 
+    def test_unprepared_does_not_block_other_tenant(self):
+        self.report['version']='2.0.0-rc.4.2'
+        ready={**self.report,'preparedTenants':[self.b]}
+        self.send(2,'/node/report',report=ready)
+        self.registry.admin('root','nodeAccess',dict(tenantId=self.b,nodeId=self.node,enabled=True))
+        pending=self.enqueue(tenant=self.b)['taskId'];primary=self.enqueue()['taskId']
+        self.send(3,'/node/report',report=self.report)
+        self.assertEqual(self.send(4)['task']['taskId'],primary)
+        self.ack(5,primary);self.assertIsNone(self.send(6)['task'])
+        self.send(7,'/node/report',report=ready)
+        self.assertEqual(self.send(8)['task']['taskId'],pending)
+
+    def test_platform_registration_without_tenant(self):
+        with self.assertRaises(ValueError):self.registry.admin('bad','nodeInvite',dict(name='global'))
+        inv=self.registry.admin('root','nodeInvite',dict(name='global'))
+        self.assertNotIn(inv['tenantId'],[self.a,self.b])
+        rows=self.registry.admin('root','nodeList',{})['nodes']
+        self.assertEqual(len(rows),2)
+        self.assertEqual(len(self.registry.available(self.a)),1)
+        self.assertFalse(self.registry.available(self.b))
+        self.registry.admin('root','nodeRevoke',dict(nodeId=inv['nodeId']))
+
+    def test_delete_registration_tenant_keeps_shared_worker(self):
+        self.send(2,'/node/report',report=dict(self.report,version='2.0.0-rc.4.2',preparedTenants=[self.b]))
+        self.registry.admin('root','nodeAccess',dict(tenantId=self.b,nodeId=self.node,enabled=True))
+        tid=self.enqueue(tenant=self.b)['taskId']
+        self.org.dispatch('root','deleteTenant',dict(id=self.a))
+        self.send(3,'/node/report',report=dict(self.report,version='2.0.0-rc.4.2',preparedTenants=[self.b]))
+        self.assertEqual(self.send(4)['task']['taskId'],tid);self.ack(5,tid)
+        self.assertFalse(self.registry.available(self.a))
+        self.assertEqual(self.registry.available(self.b)[0]['nodeId'],self.node)
+        with self.assertRaises(ValueError):self.enqueue()
+
+    def test_legacy_grant_removal_survives_restart(self):
+        grant=dict(tenantId=self.a,nodeId=self.node,enabled=False)
+        self.registry.admin('root','nodeAccess',grant)
+        self.assertFalse(nodes20.Registry(self.org).available(self.a))
+        with self.assertRaises(ValueError):self.enqueue()
+        self.send(2,'/node/report',report=self.report)
+        self.registry.admin('root','nodeAccess',dict(grant,enabled=True))
+        self.assertEqual(len(self.registry.available(self.a)),1)
+
+    def test_auto_prepare(self):
+        self.report['version']='2.0.0-rc.4.2'
+        self.send(2,'/node/report',report=self.report)
+        request=dict(tenantId=self.b,nodeId=self.node,enabled=True,prepare=True)
+        pending=self.registry.admin('root','nodeAccess',request)
+        self.assertEqual(pending['stage'],'pending')
+        self.assertEqual(pending,self.registry.admin('root','nodeAccess',request))
+        self.assertEqual(self.registry.available(self.b),[])
+        reply=self.send(3,'/node/report',report=self.report)
+        self.assertEqual(reply['prepare'],dict(tenantId=self.b,requestId=pending['requestId']))
+        evidence=dict(tenantId=self.b,requestId=pending['requestId'],publicKey='ab'*32,error='')
+        report=dict(self.report,preparedTenants=[self.b],preparation=evidence)
+        with self.assertRaises(ValueError):self.send(4,'/node/report',report=dict(report,preparation=dict(evidence,requestId='0'*32)))
+        self.assertEqual(self.registry.available(self.b),[])
+        self.send(4,'/node/report',report=report)
+        self.assertEqual(self.registry.available(self.b)[0]['nodeId'],self.node)
+        self.assertEqual(self.registry.recipient(self.b,self.node),'ab'*32)
+        self.send(5,'/node/report',report=report)
+        self.registry.admin('root','nodeAccess',dict(tenantId=self.b,nodeId=self.node,enabled=False))
+        with self.assertRaises(ValueError):self.send(6,'/node/report',report=report)
+        self.assertFalse(self.registry.available(self.b))
+
+    def test_shared_pool(self):
+        grant=dict(tenantId=self.b,nodeId=self.node,enabled=True)
+        with self.assertRaises(ValueError):self.enqueue(tenant=self.b)
+        with self.assertRaises(ValueError):self.registry.admin('wrong','nodeAccess',grant)
+        self.report['version']='2.0.0-rc.4.2';self.send(2,'/node/report',report=self.report)
+        with self.assertRaisesRegex(ValueError,'NODE_SCOPE_MISSING'):self.registry.admin('root','nodeAccess',grant)
+        self.send(3,'/node/report',report={**self.report,'preparedTenants':[self.b]})
+        self.registry.admin('root','nodeAccess',grant)
+        self.assertEqual(self.registry.available(self.b)[0]['nodeId'],self.node)
+        tid=self.enqueue(tenant=self.b)['taskId']
+        with self.assertRaises(ValueError):self.registry.admin('root','nodeAccess',dict(grant,enabled=False))
+        with self.assertRaises(ValueError):self.send(4,tenantId=self.b)
+        work=self.send(4)['task'];self.assertEqual(work['tenantId'],self.b);self.assertEqual(work['boot'],BOOT)
+        with self.assertRaises(ValueError):self.ack(5,tid,assignmentId='wrong')
+        self.ack(5,tid)
+        self.assertEqual(self.tasks.get(self.b,tid)['status'],'running')
+        with self.assertRaises(ValueError):self.tasks.get(self.a,tid)
+        own=self.enqueue()['taskId'];work=self.send(6)['task'];self.assertEqual(work['taskId'],own);self.assertNotIn('tenantId',work)
+        self.ack(7,own);self.assertIsNone(self.send(8)['task'])
+
+    def test_recover_exact_upgrade(self):
+        tid=self.enqueue()['taskId'];self.send(2);self.ack(3,tid)
+        data=dict(containerId='f'*64,target='sha256:'+'a'*64)
+        snap=self.enqueue(op='upgradeSnapshot',boot=data,request_id='snapshot-A')['taskId']
+        self.send(4);self.ack(5,snap,status='snapshotted')
+        task=self.enqueue(op='upgradeApply',boot=dict(data,snapshot=snap),request_id='apply:'+snap)['taskId']
+        original=self.send(6)['task'];self.ack(7,task,status='failed',errorCode='UPGRADE_UNKNOWN',containerId='')
+        args=(self.a,'e',task,snap,data['containerId'],data['target'])
+        with self.assertRaises(ValueError):self.tasks.recover_upgrade(*args[:-1],'sha256:'+'c'*64)
+        with self.assertRaises(ValueError):self.tasks.recover_upgrade(self.b,*args[1:])
+        self.tasks.recover_upgrade(*args);self.assertEqual(self.send(8)['task'],original)
+        self.ack(9,task,status='upgraded',containerId='d'*64)
+        with self.assertRaises(ValueError):self.tasks.recover_upgrade(*args)
+
+    def test_cutover_receipt(self):
+        tid=self.enqueue()['taskId'];self.send(2);self.ack(3,tid)
+        target='sha256:'+'a'*64
+        payload=dict(containerId='f'*64,target=target)
+        snap=self.enqueue(op='upgradeSnapshot',boot=payload,request_id='snapshot-A')['taskId']
+        self.send(4);self.ack(5,snap,status='snapshotted')
+        req=dict(op='upgradeApply',boot=dict(payload,snapshot=snap),request_id='apply:'+snap)
+        with self.assertRaises(ValueError):self.enqueue(**dict(req,boot=dict(req['boot'],target='sha256:'+'e'*64)))
+        job=self.enqueue(**req)['taskId'];self.send(6)
+        with self.assertRaises(ValueError):self.ack(7,job,status='upgraded')
+        self.ack(8,job,status='upgraded',containerId='b'*64)
+        with self.assertRaises(ValueError):self.enqueue(op='state',boot={},request_id='old')
+        self.enqueue(op='state',boot={},request_id='new',image=target)
+
+    def test_snapshot_receipt(self):
+        tid=self.enqueue()['taskId'];self.send(2);self.ack(3,tid)
+        job=self.enqueue(op='upgradeSnapshot',boot=dict(containerId='f'*64,target='sha256:'+'a'*64),request_id='snapshot-A')
+        self.assertEqual(self.send(4)['task']['op'],'upgradeSnapshot')
+        with self.assertRaises(ValueError):self.ack(5,job['taskId'],status='ready')
+        with self.assertRaises(ValueError):self.ack(6,job['taskId'],containerId='d'*64,status='snapshotted')
+        self.ack(7,job['taskId'],status='snapshotted')
+        self.assertEqual(self.tasks.get(self.a,job['taskId'])['status'],'snapshotted')
+
+    def test_upgrade_probe(self):
+        tid=self.enqueue()['taskId'];self.send(2);self.ack(3,tid)
+        target='sha256:'+'a'*64
+        params=dict(op='upgradeCheck',boot=dict(containerId='f'*64,target=target),request_id='probe-A')
+        with self.assertRaises(ValueError):self.enqueue(**dict(params,tenant=self.b))
+        for invalid in (IMAGE,'latest','https://registry.invalid'):
+            with self.assertRaises(ValueError):self.enqueue(**dict(params,boot=dict(containerId='f'*64,target=invalid)))
+        job=self.enqueue(**params);self.assertEqual(job,self.enqueue(**params))
+        task=self.send(4)['task'];self.assertEqual(task['boot'],params['boot'])
+        with self.assertRaises(ValueError):self.ack(5,job['taskId'],status='ready',containerId='a'*64)
+        with self.assertRaises(ValueError):self.ack(6,job['taskId'],status='running')
+        self.ack(7,job['taskId'],status='ready')
+        self.assertEqual(self.tasks.get(self.a,job['taskId'])['status'],'ready')
+        self.assertIsNone(self.send(8)['task'])
+
     def test_restart_replay_and_readback(self):
         task = self.enqueue()
         tid = task['taskId']
@@ -100,8 +236,12 @@ class Queue(unittest.TestCase):
         for change in [dict(assignment='other'), dict(employee='other'), dict(image='sha256:'+'a'*64),
                        dict(op='state'), dict(op='shell')]:
             with self.assertRaises(ValueError): self.enqueue(request_id='next', **change)
+        with self.assertRaisesRegex(ValueError,'NODE_BUSY'):
+            self.org.dispatch('root', 'deleteTenant', {'id': self.a})
+        job=self.send(2)['task'];self.ack(3,job['taskId'])
         self.org.dispatch('root', 'deleteTenant', {'id': self.a})
-        with self.assertRaises(ValueError): self.send(2)
+        # Node transport remains valid, but the deleted tenant can no longer schedule work.
+        self.assertIsNone(self.send(4)['task'])
         with self.assertRaises(ValueError): self.enqueue(request_id='next')
 
     def test_key_failure_is_closed_and_recoverable(self):

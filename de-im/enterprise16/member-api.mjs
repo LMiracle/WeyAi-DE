@@ -9,7 +9,7 @@ import {WebSocketServer} from 'ws'
 import {sub,CH_MESSAGE_NEW} from './server/src/redis.js'
 import {resolveWsEventRecipientUserIds} from './server/src/ws.js'
 
-export async function startMemberApi({runtime,ssoKey,query,one,human,group,serialize,need,readonly}){
+export async function startMemberApi({runtime,scopes,ssoKey,query,one,human,group,serialize,need,readonly}){
   await initUploads()
   const app=express(),server=createServer(app)
   // Explicit allowlist: existing unrelated Cumora groups stay inaccessible.
@@ -52,22 +52,36 @@ export async function startMemberApi({runtime,ssoKey,query,one,human,group,seria
   }
   // Both the projected owner and actual room membership are necessary.
   async function rooms(p){
-    const {rows}=await query(`SELECT c.id,a.retired,(c.kind='group' AND c.id<>$4) AS can_invite,EXISTS(SELECT 1 FROM de_human_groups h
+    const {rows}=await query(`SELECT c.id,a.retired,dm.employee AS service,(c.kind='group' AND dm.room IS NULL AND c.id<>$4) AS can_invite,EXISTS(SELECT 1 FROM de_human_groups h
       JOIN de16_people creator ON creator.tenant=h.tenant AND creator.member=h.creator
       WHERE h.tenant=c.company_id AND h.room=c.id AND creator.uid=$2) AS manager FROM conversations c
       JOIN conversation_members m ON m.company_id=c.company_id AND m.conversation_id=c.id AND m.participant_id=$2
       LEFT JOIN de16_agents a ON a.tenant=c.company_id AND a.direct=c.id AND a.owner=$3
-      WHERE c.company_id=$1 AND ((c.kind='group' AND (c.id=$4 OR EXISTS (SELECT 1 FROM de_human_groups h WHERE h.tenant=c.company_id AND h.room=c.id))) OR (c.kind='direct' AND (a.employee IS NOT NULL OR ${directAccess('c.company_id','c.id','$2')})))`,
+      LEFT JOIN de_service_dm dm ON dm.tenant=c.company_id AND dm.room=c.id AND dm.uid=$2
+      WHERE c.company_id=$1 AND ((dm.room IS NOT NULL AND de_serves($1,dm.employee,$2,NULL)) OR (c.kind='group' AND (c.id=$4 OR EXISTS (SELECT 1 FROM de_human_groups h WHERE h.tenant=c.company_id AND h.room=c.id))) OR (c.kind='direct' AND ((a.employee IS NOT NULL AND (a.retired OR de_serves($1,a.employee,$2,NULL))) OR ${directAccess('c.company_id','c.id','$2')})))`,
       [p.tenant,p.uid,p.member,group(p.tenant)])
     return new Map(rows.map(x=>[x.id,x]))
   }
-  async function contacts(p){
-    return (await query(`SELECT x.id,x.name,x.kind,x.role,x.initial,x.avatar_bg AS "avatarBg",x.status,d.department,x.departed_at AS "departedAt",
+  // Directory visibility is tenant-wide. Invitation remains owner-only; DM access is checked separately.
+  async function contacts(p,directory=true){
+    return (await query(`SELECT x.id,x.name,x.kind,x.role,x.initial,x.avatar_bg AS "avatarBg",x.status,d.department,
+      CASE WHEN a.employee IS NULL THEN NULL WHEN a.retired THEN 'retired'
+        WHEN presence.seen>now()-interval '60 seconds' THEN presence.state ELSE 'unknown' END AS "runtimeState",x.departed_at AS "departedAt",
+      CASE WHEN a.employee IS NULL THEN NULL WHEN a.retired THEN 'none'
+        WHEN de_serves($1,a.employee,$3,NULL) THEN 'direct'
+        WHEN EXISTS (SELECT 1 FROM conversation_members viewer
+          JOIN conversation_members agent ON agent.company_id=viewer.company_id AND agent.conversation_id=viewer.conversation_id AND agent.participant_id=x.id
+          JOIN conversations room ON room.company_id=viewer.company_id AND room.id=viewer.conversation_id AND room.kind='group'
+          WHERE viewer.company_id=x.company_id AND viewer.participant_id=$3 AND (room.id=$5 OR EXISTS (
+            SELECT 1 FROM de_human_groups h WHERE h.tenant=room.company_id AND h.room=room.id))
+          AND de_serves($1,a.employee,$3,room.id)) THEN 'group' ELSE 'none' END AS "serviceAccess",
       NULL AS bio,NULL AS tools FROM participants x
       LEFT JOIN de16_people d ON d.tenant=x.company_id AND d.uid=x.id AND d.active
-      LEFT JOIN de16_agents a ON a.tenant=x.company_id AND a.employee=x.id AND a.owner=$2 AND a.direct IS NOT NULL
-      WHERE x.company_id=$1 AND ((x.departed_at IS NULL AND (d.uid IS NOT NULL OR a.employee IS NOT NULL)) OR
-        (a.retired AND EXISTS(SELECT 1 FROM conversation_members cm WHERE cm.company_id=a.tenant AND cm.conversation_id=a.direct AND cm.participant_id=$3))) ORDER BY x.id`,[p.tenant,p.member,p.uid])).rows
+      LEFT JOIN de16_agents a ON a.tenant=x.company_id AND a.employee=x.id AND a.direct IS NOT NULL
+        AND (a.owner=$2 OR ($4::boolean AND NOT a.retired))
+      LEFT JOIN de_employee_presence presence ON presence.tenant=a.tenant AND presence.employee=a.employee
+      WHERE x.company_id=$1 AND ((x.departed_at IS NULL AND (d.uid IS NOT NULL OR (a.employee IS NOT NULL AND NOT a.retired))) OR
+        (a.retired AND a.owner=$2 AND EXISTS(SELECT 1 FROM conversation_members cm WHERE cm.company_id=a.tenant AND cm.conversation_id=a.direct AND cm.participant_id=$3))) ORDER BY x.id`,[p.tenant,p.member,p.uid,directory,group(p.tenant)])).rows
   }
   async function route(req){
     const p=await authenticate(req.headers.authorization)
@@ -96,7 +110,7 @@ export async function startMemberApi({runtime,ssoKey,query,one,human,group,seria
     }
     const upload=key.match(/^POST \/api\/conversations\/([\w.-]{1,128})\/uploads(?:\/([a-f0-9]{32}))?$/)
     if(upload){
-      const access=(await rooms(p)).get(upload[1]);need(access,404);need(!readonly&&!access.retired,403)
+      const access=(await rooms(p)).get(upload[1]);need(access,404);need(!readonly&&!access.retired&&!access.service,403)
       return receive(p,upload[1],upload[2],b)
     }
     const fileRoute=key.match(/^GET \/api\/conversations\/([\w.-]{1,128})\/messages\/(m-[\w-]{1,126})\/files\/(0|[1-9]|1[0-5])(?:\?offset=(\d+))?$/)
@@ -120,7 +134,7 @@ export async function startMemberApi({runtime,ssoKey,query,one,human,group,seria
       const access=(await rooms(p)).get(room)
       need(access,404);need(access.can_invite&&(b.action==='invite'||access.manager),403)
       need(Object.keys(b).sort().join(',')==='action,id'&&['invite','remove'].includes(b.action)&&typeof b.id==='string')
-      const people=new Set((await contacts(p)).filter(x=>!x.departedAt).map(x=>x.id))
+      const people=new Set((await contacts(p,false)).filter(x=>!x.departedAt).map(x=>x.id))
       need(b.id!==p.uid&&people.has(b.id),403)
       const roster=async()=> (await query(`SELECT participant_id FROM conversation_members
         WHERE company_id=$1 AND conversation_id=$2 ORDER BY ordinal`,[p.tenant,room])).rows.map(x=>x.participant_id)
@@ -169,7 +183,7 @@ export async function startMemberApi({runtime,ssoKey,query,one,human,group,seria
       need(Array.isArray(b.members)&&b.members.length>=1&&
         new Set(b.members).size===b.members.length&&!b.members.includes(p.uid)&&
         b.members.every(id=>typeof id==='string'&&/^[\w.-]{1,80}$/.test(id)))
-      const people=new Set((await contacts(p)).filter(x=>!x.departedAt).map(x=>x.id))
+      const people=new Set((await contacts(p,false)).filter(x=>!x.departedAt).map(x=>x.id))
       need(b.members.every(id=>people.has(id)),403)
       const created=await human(p.tenant,p.uid,'conversations',{title:b.title.trim(),members:b.members,deHumanGroup:true})
       need(created?.id&&created.members?.length===b.members.length+1,502)
@@ -183,7 +197,9 @@ export async function startMemberApi({runtime,ssoKey,query,one,human,group,seria
       return created
     }
     if(key==='GET /api/conversations'){
-      const allowed=await rooms(p),visible=new Set((await contacts(p)).map(x=>x.id))
+      await scopes.ensureRooms(p)
+      const allowed=await rooms(p),agents=await contacts(p),visible=new Set(agents.map(x=>x.id))
+      const agentNames=new Map(agents.map(x=>[x.id,x.name]))
       const rows=await human(p.tenant,p.uid,'conversations')
       const archived=[...allowed.values()].filter(x=>x.retired).map(x=>x.id)
       if(archived.length){
@@ -193,7 +209,7 @@ export async function startMemberApi({runtime,ssoKey,query,one,human,group,seria
           WHERE a.tenant=$1 AND a.owner=$2 AND a.retired AND c.id=ANY($3::text[])`,[p.tenant,p.member,archived])
         for(const item of retired.rows)if(!rows.some(x=>x.id===item.id))rows.push(item)
       }
-      return rows.filter(x=>allowed.has(x.id)).map(x=>({...x,retired:!!allowed.get(x.id).retired,canInviteMembers:!readonly&&!!allowed.get(x.id).can_invite,canManageMembers:!readonly&&allowed.get(x.id).manager,members:x.members.filter(id=>visible.has(id)),readonly:readonly||!!allowed.get(x.id).retired}))
+      return rows.filter(x=>allowed.has(x.id)).map(x=>({...x,...(allowed.get(x.id).service?{kind:'direct',title:agentNames.get(allowed.get(x.id).service)}:{}),retired:!!allowed.get(x.id).retired,canInviteMembers:!readonly&&!!allowed.get(x.id).can_invite,canManageMembers:!readonly&&allowed.get(x.id).manager,members:x.members.filter(id=>visible.has(id)),readonly:readonly||!!allowed.get(x.id).retired}))
     }
     const match=key.match(/^(GET|POST) \/api\/conversations\/([\w-][\w.-]{0,127})\/(messages|read)(?:\?([^#]+))?$/)
     need(match,404)
@@ -215,6 +231,7 @@ export async function startMemberApi({runtime,ssoKey,query,one,human,group,seria
       return rows
     }
     need(!search,404);need(!readonly&&!access.retired,403)
+    if(access.service)need(!b.attachments&&!b.file&&!b.share&&!b.handoff,403)
     if(action==='read'){
       need(!Object.keys(b).length)
       const result=await human(p.tenant,p.uid,path,{})
@@ -363,7 +380,7 @@ export async function startMemberApi({runtime,ssoKey,query,one,human,group,seria
         AND EXISTS (SELECT 1 FROM conversation_members m WHERE m.company_id=d.tenant AND m.conversation_id=$3 AND m.participant_id=d.uid)
         AND ($3=$4::text OR ${directAccess('d.tenant','$3','d.uid')} OR EXISTS (SELECT 1 FROM de_human_groups h WHERE h.tenant=d.tenant AND h.room=$3)
           OR EXISTS (SELECT 1 FROM de16_agents a WHERE a.tenant=d.tenant
-          AND a.owner=d.member AND a.direct=$3 AND NOT a.retired))`,
+          AND a.owner=d.member AND a.direct=$3 AND NOT a.retired AND de_serves(d.tenant,a.employee,d.uid,NULL)) OR EXISTS(SELECT 1 FROM de_service_dm dm WHERE dm.tenant=d.tenant AND dm.uid=d.uid AND dm.room=$3 AND de_serves(d.tenant,dm.employee,d.uid,NULL)))`,
         [event.companyId,[...recipients],event.conversationId,group(event.companyId)])
       const allowed=new Map(rows.map(row=>[row.uid,row]))
       for(const [ws,p] of clients){
@@ -378,9 +395,9 @@ export async function startMemberApi({runtime,ssoKey,query,one,human,group,seria
   server.listen(8090,'0.0.0.0');await once(server,'listening')
   // A disable immediately followed by re-enable must not revive an idle
   // socket or an unconsumed ticket, even if both syncs land in one tick.
-  return (tenant,members,owner)=>{
-    if(owner){
-      for(const [ws,p] of clients)if(p.tenant===tenant&&p.member===owner&&ws.readyState===ws.OPEN){
+  return (tenant,members,owner,refreshAll=false)=>{
+    if(owner||refreshAll){
+      for(const [ws,p] of clients)if(p.tenant===tenant&&(refreshAll||p.member===owner)&&ws.readyState===ws.OPEN){
         try{ws.send(JSON.stringify({type:'de.rooms'}))}catch{ws.terminate()}
       }
       return

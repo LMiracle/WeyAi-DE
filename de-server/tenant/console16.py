@@ -34,6 +34,7 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
     from provision16 import Provision
     control = Provision(data)
     migrations=None
+    checks=None
     governance=None
     deployment=None
     tasks=None
@@ -44,20 +45,40 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
             raise ValueError('NODE_CONFIG')
         tasks=Tasks(org)
         deployment=Placement(control.fleet,tasks,os.environ['DE_NODE_IMAGE'])
+        def eligible(n):
+            r=n['report']
+            return n['status']=='online' and r.get('dockerStatus')=='running' and r['memoryAvailable']>=536870912 and r['diskAvailable']>=1073741824
+        def choose(tenant,requested=None):
+            pool=nodes.available(tenant)
+            if requested is not None:pool=[n for n in pool if n['nodeId']==requested]
+            if not pool:raise ValueError('NODE_UNASSIGNED')
+            if not any(n['status']=='online' for n in pool):raise ValueError('NODE_OFFLINE')
+            if not any(n['status']=='online' and n['report'].get('dockerStatus')=='running' for n in pool):raise ValueError('NODE_ENGINE_OFFLINE')
+            candidates=[n for n in pool if eligible(n)]
+            if not candidates:raise ValueError('NO_CAPACITY')
+            return max(candidates,key=lambda n:(n['report']['memoryAvailable'],n['report']['diskAvailable']))['nodeId']
         def allocate(tenant,node):
-            from nodes20 import now,OFFLINE_AFTER
+            choose(tenant,node)
+            return deployment.image
+        def recipient_for(tenant,node):
+            from provider16 import recipient
             with org._tx() as db:
-                row=db.execute('SELECT seen,report FROM nodes20 WHERE tenant=? AND id=? AND revoked=0',(tenant,node)).fetchone()
-                if not row or not row['seen'] or now()-row['seen']>=OFFLINE_AFTER:raise ValueError('NODE_OFFLINE')
-                report=json.loads(row['report'])
-                if report['dockerStatus']!='running' or report['memoryAvailable']<536870912 or report['diskAvailable']<1073741824:
-                    raise ValueError('NO_CAPACITY')
-                return deployment.image
+                r=db.execute('SELECT tenant FROM nodes20 WHERE id=? AND revoked=0',(node,)).fetchone()
+                if not r:raise ValueError('NODE_OFFLINE')
+                own=r['tenant']==tenant
+            if not own:
+                key=nodes.recipient(tenant,node)
+                if key:return key
+            return recipient(node,None if own else tenant)
+        control.provider.recipient_resolver=recipient_for
         control.allocate_node=allocate
         control.submit_node=deployment.submit
         control.revoke_node=deployment.revoke
         from governance24 import Governance
         governance=Governance(deployment,control.provider)
+        if os.getenv('DE_WORKER_CATALOG'):
+            from upgrade20 import UpgradeChecks
+            checks=UpgradeChecks(deployment,os.environ['DE_WORKER_CATALOG'])
         from migration23 import Migrations
         migrations=Migrations(deployment,allocate)
     # No live migration entry until the copy/activation phases are available.
@@ -78,6 +99,7 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
         if deployment is None:return
         try:deployment.reconcile()
         finally:
+            if checks:checks.reconcile()
             if governance:governance.reconcile()
             if migrations:migrations.reconcile()
     lock = threading.Lock()
@@ -129,9 +151,33 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
 
     def dispatch(token, op, body):
         nonlocal revision
+        if op=='serviceScope':
+            from provision16 import post
+            tenant=org.scoped_operator(token,body)['tenant']
+            if set(body) not in ({'tenantId','id'},{'tenantId','id','rules','revision'}) or type(body['id']) is not str:raise ValueError('INVALID_REQUEST')
+            employee=body['id'];slot=control.fleet.get(tenant,employee)
+            if not slot or slot['status'] not in ('running','paused'):raise ValueError('NOT_READY')
+            directory=org.dispatch(token,'state',{'tenantId':tenant})
+            deps={d['id'] for d in directory['departments'] if d['active']};people={m['id'] for m in directory['members'] if m['active']}
+            packet=dict(tenant=tenant,employee=employee)
+            if 'rules' in body:
+                rules=body['rules']
+                if type(rules) is not dict or set(rules)!={'all','departments','members','groups'} or type(rules['all']) is not bool or type(body['revision']) is not int:raise ValueError('INVALID_REQUEST')
+                for key in ('departments','members','groups'):
+                    ids=rules[key]
+                    if type(ids) is not list or not all(type(v) is str for v in ids) or len(set(ids))!=len(ids):raise ValueError('INVALID_REQUEST')
+                if not set(rules['members'])<=people or not set(rules['departments'])<=deps:raise ValueError('FORBIDDEN')
+                if tenant in bridge.pending():raise ValueError('SYNC_PENDING')
+                packet.update(rules=rules,revision=body['revision'],validDepartments=sorted(deps),departmentMap={m['id']:m['department'] for m in directory['members'] if m['active']})
+            result=post(os.environ['DE_IM_URL'],'serviceScope',packet,timeout=12)
+            if 'rules' in body and result.get('rules')!=body['rules']:raise ValueError('STALE')
+            return result
         if op in ('nodeInstall','nodeInstallList','nodeInstallRetry'):
             if not installations:raise ValueError('INSTALL_DISABLED')
             return installations.admin(token,op,body)
+        if checks and op not in ('snapshotUpgrade','checkUpgrade') and isinstance(body.get('id'),str) and op in ('nodeMigrate','replaceKey','archiveEmployee','kbPolicy','retryKnowledge','pause','resume','retire','grantModel','revokeModel','retry'):
+            scope=org.scoped_operator(token,body)['tenant']
+            if checks.busy(scope,body['id']):raise ValueError('NODE_BUSY')
         if op in ('nodeMigrate','nodeAbortMigration'):
             if not migration_qa or not migrations:raise ValueError('MIGRATION_DISABLED')
             tenant=org.scoped_operator(token,body)['tenant']
@@ -145,18 +191,42 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
         if op=='clientProfile':
             from profile20 import issue
             return issue(org,token,body)
+        if op=='nodeAccess':
+            t=org.scoped_operator(token,body)['tenant']
+            if not deployment:raise ValueError('NODE_DISABLED')
+            if body.get('enabled') is True and not body.get('prepare'):
+                recipient_for(t,body.get('nodeId'))
+            elif any(e.get('nodeId')==body.get('nodeId') and e['status']!='retired' for e in control.fleet.list(t)):
+                raise ValueError('ACTIVE_EMPLOYEES')
+            result=nodes.admin(token,op,body);revision+=1;return result
         if op in ('nodeInvite','nodeList','nodeRevoke'):
             if deployment and op=='nodeRevoke':
-                tenant=org.scoped_operator(token,body)['tenant']
-                if migrations and migrations.reserved(tenant,body.get('nodeId')):raise ValueError('NODE_BUSY')
-                if any(e.get('nodeId')==body.get('nodeId') and e['status']!='retired' for e in control.fleet.list(tenant)):
-                    raise ValueError('ACTIVE_EMPLOYEES')
+                with org._tx() as db:
+                    org._operator(db,token,body)
+                    tenants=[r[0] for r in db.execute('SELECT org FROM tenants WHERE enabled=1')]
+                for tenant in tenants:
+                    if migrations and migrations.reserved(tenant,body.get('nodeId')):raise ValueError('NODE_BUSY')
+                    if any(e.get('nodeId')==body.get('nodeId') and e['status']!='retired' for e in control.fleet.list(tenant)):
+                        raise ValueError('ACTIVE_EMPLOYEES')
             result=nodes.admin(token,op,body)
-            if op=='nodeList' and installations:result['installEnabled']=True
+            if op=='nodeList' and installations and 'tenantId' in body:result['installEnabled']=True
             return result
         if op=='setBaseUrl':
             if org.auth(token)['role']!='platform':raise ValueError('FORBIDDEN')
             return control.provider.configure(body)
+        if op in ('checkUpgrade','snapshotUpgrade','applyUpgrade'):
+            tenant=org.scoped_operator(token,body)['tenant'];e=body.get('id')
+            if not checks or type(e) is not str:raise ValueError('INVALID_REQUEST')
+            if (migrations and migrations.busy(tenant,e)) or (governance and governance.busy(tenant,e)):raise ValueError('NODE_BUSY')
+            revision+=1
+            if op=='applyUpgrade':
+                if body.get('recover') is True and set(body)=={'id','tenantId','snapshot','recover'} and type(body['snapshot']) is str:
+                    return checks.recover(tenant,e,body['snapshot'])
+                return checks.apply(tenant,body)
+            if checks.busy(tenant,e) and op!='snapshotUpgrade':raise ValueError('NODE_BUSY')
+            if op=='snapshotUpgrade':return checks.snapshot(tenant,body)
+            if checks.busy(tenant,e):raise ValueError('NODE_BUSY')
+            return checks.begin(tenant,body)
         if op in ('replaceKey','archiveEmployee','kbPolicy','retryKnowledge'):
             tenant=org.scoped_operator(token,body)['tenant']
             if not governance or not isinstance(body.get('id'),str):raise ValueError('INVALID_REQUEST')
@@ -186,6 +256,9 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
             if governance and isinstance(body.get('id'),str) and governance.busy(tenant,body['id']):raise ValueError('NODE_BUSY')
             args = body
             args.pop('tenantId')
+            if op=='onboard' and deployment and not control.fleet.slots:
+                args['nodeId']=choose(tenant,args.get('nodeId'))
+                if 'requestId' not in args:args['requestId']=os.urandom(16).hex()
             if op == 'sync':
                 if args:
                     raise ValueError('INVALID_REQUEST')
@@ -200,13 +273,16 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
             actor = dict(org.auth(token), tenant=tenant)
             result['provider'] = control.provider.state()
             if tenant is None:
+                if deployment:result['serverPool']=nodes.pool(token)
                 result['clientProfiles']=bool(os.getenv('DE_PROFILE_SIGNER') and os.getenv('DE_PROFILE_ORIGINS'))
                 return dict(result, actor=actor)
             if deployment:
-                inventory=nodes.admin(token,'nodeList',dict(tenantId=tenant))['nodes']
+                inventory=nodes.available(tenant)
+                result['dynamicOnly']=not control.fleet.slots
+                result['assignedNodes']=len(inventory)
                 result['migrationEnabled']=migration_qa
                 result['deploymentNodes']=[dict(id=n['nodeId'],name=n['name']) for n in inventory
-                    if n['status']=='online' and n['report']['dockerStatus']=='running']
+                    if eligible(n)]
             result['employees'] = control.fleet.list(tenant)
             for employee in result['employees']:
                 if employee.get('nodeId'):
@@ -215,6 +291,7 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
                     status=next((n['status'] for n in inventory if n['nodeId']==employee['nodeId']),'offline') if deployment else 'offline'
                     employee['runtimeStatus']='unknown' if status!='online' else (place['stage'] if place else 'pending')
                     if governance:employee.update(governance.public(tenant,employee['id']))
+                    if checks and place:employee.update(checks.public(tenant,employee['id'],place))
                     if place:employee.update(taskId=place['task'],taskError=place['error'],taskStage=place['stage'])
                 elif employee['status']=='running':
                     employee['runtimeStatus']=observed.get((tenant,employee['id']),'unknown')
@@ -269,7 +346,7 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
 
         def do_POST(self):
             node=self.path in ('/node/register','/node/recover','/node/report','/node/poll','/node/receipt','/node/chunk')
-            if (node or self.path.startswith('/api/nodeInstall') or self.path in ('/api/retryKnowledge','/api/kbPolicy','/api/replaceKey','/api/archiveEmployee','/api/nodeMigrate','/api/nodeAbortMigration','/api/nodeInvite','/api/nodeRevoke','/api/nodeList','/api/nodeProbe','/api/clientProfile')) and not isinstance(self.connection,ssl.SSLSocket):
+            if (node or self.path.startswith('/api/nodeInstall') or self.path in ('/api/nodeAccess','/api/applyUpgrade','/api/snapshotUpgrade','/api/checkUpgrade','/api/retryKnowledge','/api/kbPolicy','/api/replaceKey','/api/archiveEmployee','/api/nodeMigrate','/api/nodeAbortMigration','/api/nodeInvite','/api/nodeRevoke','/api/nodeList','/api/nodeProbe','/api/clientProfile')) and not isinstance(self.connection,ssl.SSLSocket):
                 return self.reply(403,dict(error='NODE_TLS_REQUIRED'))
             if not node and not re.fullmatch('/api/[A-Za-z]+', self.path):
                 return self.reply(404, dict(error='NOT_FOUND'))
@@ -316,6 +393,26 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
                 conflict={'ASSIGNMENT_CONFLICT','REQUEST_CONFLICT','RECEIPT_CONFLICT','STALE_REPORT','NODE_EXISTS','NODE_BUSY','ACTIVE_EMPLOYEES','NO_CAPACITY'}
                 self.reply(409 if code in conflict else {'NODE_OFFLINE':503,'FORBIDDEN':403,'LOGIN_FAILED':403,'LOGIN_LIMIT':429,'SESSION_EXPIRED':403,'NOT_FOUND':404,'STORAGE_ERROR':503}.get(code,400),dict(error=code))
 
+    def publish_presence():
+        if not deployment:return
+        from provision16 import post
+        import logging
+        with org._tx() as db:
+            tenants=[row[0] for row in db.execute('SELECT org FROM tenants WHERE enabled=1')]
+        for tenant in tenants:
+            try:
+                online={n['nodeId'] for n in nodes.available(tenant) if n['status']=='online' and n['report'].get('dockerStatus')=='running'}
+                items=[]
+                for e in control.fleet.list(tenant):
+                    if not e.get('nodeId') or e['status']=='retired':continue
+                    place=deployment.state(tenant,e['id']) or {}
+                    stage=place.get('stage','unknown')
+                    state='offline' if e['nodeId'] not in online else stage if stage in ('paused','pending','running') else 'unknown'
+                    if state=='running' and e['status']!='running':state='unknown'
+                    items.append(dict(id=e['id'],state=state))
+                for i in range(0,len(items),1000):post(os.environ['DE_IM_URL'],'employeePresence',dict(tenant=tenant,items=items[i:i+1000]),timeout=3)
+            except (ValueError,OSError,KeyError):logging.warning('PRESENCE_SYNC_FAILED')
+
     def retry():
         with lock:
             for slot in control.pending_models():
@@ -323,6 +420,7 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
                 except (ValueError,OSError,KeyError):pass
             for key in bridge.pending():
                 sync(key)
+        publish_presence()
     class ConsoleServer(ThreadingHTTPServer):
         def __init__(self):
             super().__init__(address, Handler)

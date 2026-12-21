@@ -1,0 +1,59 @@
+# Optional single-engine Linux QA overlay. Only node may access the Docker daemon.
+services:
+  server:
+    environment:
+      DE_SERVER_TLS_CERT: /control/ca
+      DE_SERVER_TLS_KEY: /control/key
+      DE_SERVER_CA: /control/ca
+      DE_NODE_PUBLIC_KEYS: /control/recipients
+      DE_NODE_TASK_KEY_FILE: /control/task-key
+      DE_WORKER_CATALOG: '{"2.0.0-rc.4":"sha256:1b77eecd6235374b612b8ce1ab695a5c04e8067064cffcdcf5f51ec9ba5861f7"}'
+      DE_NODE_IMAGE: sha256:1c2eb5d3bc682becc828c28b4a85fffd861af61a437c4a4df9a145dfcbf06801
+    volumes:
+      - ${DE_NODE_HOME:?required}/control:/control:ro
+    networks: [managed]
+  edge:
+    image: sha256:3980842376d9055bb32a7a83439be2b71f2a47e7d65826852e8460ea6f642782
+    entrypoint: [/runtime-edge, -listen, ':8443', -cert, /edge/ca, -key, /edge/key]
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    volumes:
+      - ${DE_NODE_BIN:?required}/runtime-edge:/runtime-edge:ro
+      - ${DE_NODE_HOME:?required}/edge:/edge:ro
+    healthcheck: {disable: true}
+    networks: [default, managed]
+    depends_on:
+      im: {condition: service_healthy}
+  node:
+    profiles: [managed]
+    image: sha256:3980842376d9055bb32a7a83439be2b71f2a47e7d65826852e8460ea6f642782
+    entrypoint: [/node, -server, 'https://server:8080', -state, /node-state, -ca, /ca, -enroll, /node-state/invite, -policy, /node-state/policy]
+    user: '0:0'
+    environment:
+      WSL_DISTRO_NAME: ${WSL_DISTRO_NAME:-}
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    healthcheck: {disable: true}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${DE_NODE_BIN:?required}/de-node-rc4:/node:ro
+      - ${DE_NODE_HOME:?required}/control/ca:/ca:ro
+      - node-wrap:${DE_NODE_WRAP_DIR:?required}:ro
+      - node-state:/node-state
+    networks: [managed]
+    depends_on:
+      server: {condition: service_healthy}
+      edge: {condition: service_started}
+networks:
+  managed:
+    name: ${DE_NODE_NETWORK:?required}
+    internal: true
+volumes:
+  node-state: {}
+  node-wrap: {external: true, name: "${DE_NODE_WRAP_VOLUME:?required}"}

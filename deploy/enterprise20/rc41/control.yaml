@@ -1,0 +1,73 @@
+services:
+  im:
+    image: sha256:93cfd72ea6644cade764333cab2d1609f70d4c24ffa1f9103c266edb20d057e5
+    restart: unless-stopped
+    pull_policy: never
+    environment:
+      DE_INTERNAL_TOKEN: ${DE_INTERNAL_TOKEN:?required}
+      DE_IM_SIGNING_KEY: ${DE_IM_SIGNING_KEY:?required}
+    volumes: ["im:/state"]
+    stop_grace_period: 30s
+  member:
+    environment:
+      DE_IM_SIGNING_KEY: ${DE_IM_SIGNING_KEY:?required}
+      DE_IM_NATIVE_ORIGIN: https://de.weytoken.com
+      DE_IM_WEB_ORIGIN: https://de.weytoken.com
+      DE_IM_CALLBACK_MODE: remote
+    image: sha256:e7b9598a460e26496bb54154c1cbc724f011c093dce28501ec82b9f2b419519e
+    restart: unless-stopped
+    pull_policy: never
+    ports: ["127.0.0.1:${DE_MEMBER_PORT:-19772}:8080"]
+    networks: [default, web]
+    depends_on:
+      im: {condition: service_healthy}
+  server:
+    ports: ["127.0.0.1:${DE_SERVER_PORT:-19771}:8080"]
+    networks: [default, web]
+    image: sha256:3980842376d9055bb32a7a83439be2b71f2a47e7d65826852e8460ea6f642782
+    restart: unless-stopped
+    pull_policy: never
+    environment:
+      DE_INTERNAL_TOKEN: ${DE_INTERNAL_TOKEN:?required}
+      DE_BOOTSTRAP_TOKEN: ${DE_BOOTSTRAP_TOKEN:?required}
+      DE_IM_URL: http://im:8080
+      DE_LOCAL_MODELS: ${DE_LOCAL_MODELS:-qwen2.5:1.5b}
+      DE_DSH16: "1"
+      DE_SLOTS: ""
+      DE_REMOTE_ONLY: "1"
+      DE_WEYTOKEN_URL: https://api.weytoken.com/v1
+      DE_SERVER_TLS_CERT: /control/ca
+      DE_SERVER_TLS_KEY: /control/key
+      DE_SERVER_CA: /control/ca
+      DE_NODE_PUBLIC_KEYS: /control/recipients
+      DE_NODE_TASK_KEY_FILE: /control/task-key
+      DE_NODE_IMAGE: sha256:1b77eecd6235374b612b8ce1ab695a5c04e8067064cffcdcf5f51ec9ba5861f7
+    volumes: ["server:/data", "./wrap:/run/secrets:ro", "./control:/control:ro", "./admin16.html:/enterprise/admin16.html:ro", "./provision16.py:/enterprise/provision16.py:ro"]
+    depends_on:
+      im: {condition: service_healthy}
+  edge:
+    image: sha256:3980842376d9055bb32a7a83439be2b71f2a47e7d65826852e8460ea6f642782
+    entrypoint: [/runtime-edge, -listen, ':8443', -cert, /edge/ca, -key, /edge/key]
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    volumes:
+      - ./bin/runtime-edge:/runtime-edge:ro
+      - ./edge:/edge:ro
+    healthcheck:
+      test: ["CMD", "python3", "-IB", "-c", "import ssl,http.client as h;c=h.HTTPSConnection('127.0.0.1',8443,context=ssl.create_default_context(cafile='/edge/ca'),timeout=3);c.request('POST','/runtime-renew');assert c.getresponse().status==401"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks: [default, web]
+    ports: ["127.0.0.1:19773:8443"]
+    depends_on:
+      im: {condition: service_healthy}
+networks:
+  web: {}
+  default: {internal: true}
+volumes:
+  server: {}
+  im: {}

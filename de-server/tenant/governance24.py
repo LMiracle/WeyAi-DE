@@ -98,7 +98,7 @@ class Governance:
         try:
             with self.fleet.transaction() as db:
                 p=db.execute('SELECT * FROM placements20 WHERE tenant=? AND employee=?',(t,e)).fetchone()
-                if not p or p['node']!=profile['nodeId'] or profile['imageId']!=self.p.image or p['stage']!='paused':raise ValueError('NODE_BUSY')
+                if not p or p['node']!=profile['nodeId'] or p['stage']!='paused':raise ValueError('NODE_BUSY')
                 if rotate and p['keyrev']!=b['revision']:raise ValueError('STALE')
                 job=db.execute('SELECT * FROM lifecycle24 WHERE tenant=? AND employee=?',(t,e)).fetchone()
                 if job:
@@ -137,7 +137,7 @@ class Governance:
             else:
                 boot=dict(containerId=p['container'],migrationId=nonce)
                 op,request='freeze','migration-freeze:'+nonce
-            task=self.p.tasks.enqueue(t,p['node'],e,p['assignment'],self.p.image,op,boot,request)
+            task=self.p.tasks.enqueue(t,p['node'],e,p['assignment'],self.fleet.get(t,e)['profile']['imageId'],op,boot,request)
             with self.fleet.transaction() as db:
                 db.execute('UPDATE lifecycle24 SET task=?,error=NULL WHERE nonce=?',(task['taskId'],nonce))
             return

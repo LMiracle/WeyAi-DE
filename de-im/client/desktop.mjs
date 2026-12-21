@@ -73,7 +73,8 @@ const ws=origin.replace(/^http/,'ws')
 const csp=`default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${origin}; connect-src 'self' ${origin} ${ws}; font-src 'self' data:; media-src 'self' blob: data: ${origin}; worker-src 'self' blob:; object-src 'none'; base-uri 'none'`
 write('index.html',read('index.html').replace(/<link[^>]+https:\/\/fonts\.[^>]+>/g,'').replace('<head>',`<head><meta http-equiv="Content-Security-Policy" content="${csp}">`).replace(/<title>.*?<\/title>/,'<title>微元 · 数字员工</title>').replaceAll('Cumora','WeyAi IM').replace('lang="en"','lang="zh-CN"'))
 const candidate=process.argv[5]
-if(candidate!==undefined&&(!unified||candidate!=='2.0.0-rc.1'))throw Error('INVALID_PROFILE_BUILD')
+const online=origin==='https://de.weytoken.com'&&['2.0.0-rc.4.1','2.0.0-rc.4.2','2.0.0-rc.4.3'].includes(candidate)
+if(candidate!==undefined&&!online&&(!unified||candidate!=='2.0.0-rc.1'))throw Error('INVALID_PROFILE_BUILD')
 Object.assign(pkg,{name:'weyai-im',version:candidate??'2.0.0-alpha.1',author:'WeyAi',description:'微元 · 数字员工',homepage:origin})
 delete pkg.repository;delete pkg.bin
 Object.assign(pkg.build,{appId:'com.weyai.de.im',productName:'WeyAi IM',publish:null,protocols:[],npmRebuild:false,files:['dist/**/*','electron/**/*','!electron/autoUpdater.cjs','build/icon.png','build/tray-template*.png','LICENSE','package.json'],nsis:{artifactName:'WeyAi-IM-Setup-${version}.${ext}',oneClick:false,perMachine:false}})

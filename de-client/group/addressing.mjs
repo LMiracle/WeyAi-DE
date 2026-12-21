@@ -14,7 +14,7 @@ export function groupDecision({employeeId,config,room,event},detail={}) {
   const emps=config.employees.filter(p=>id(p.id) && members.get(p.id)==='agent' && Array.isArray(p.aliases));
   if(new Set(emps.map(p=>p.id)).size!==emps.length || !emps.some(p=>p.id===employeeId)) return yieldTurn;
   const text=event.text;
-  if(/[“”「」『』"`]/u.test(text)) return yieldTurn; // quoted statements aren't address syntax
+  if(!detail.openRoom&&/[“”「」『』"`]/u.test(text)) return yieldTurn; // quoted statements aren't address syntax
   // A human authorizes a single choice from this room's approved roster.
   if(/^自主协作[：:]/u.test(text)) {
     if(!detail.freeAddress || detail.mentionsOnly || /[\r\n;；]/u.test(text))return yieldTurn;
@@ -68,7 +68,7 @@ export function groupDecision({employeeId,config,room,event},detail={}) {
       const matches=emps.flatMap(p=>p.aliases.filter(a=>typeof a==='string' && a.length>0 && a.length<=48 && clause.startsWith(a)).map(alias=>({alias,id:p.id})));
       if(!matches.length) continue;
       const len=Math.max(...matches.map(m=>m.alias.length));task=clause.slice(len).replace(separator,'');
-      const addressed=detail.freeAddress===true && /^[,，:：]/u.test(clause.slice(len).trimStart());
+      const addressed=detail.openRoom===true || detail.freeAddress===true && /^[,，:：]/u.test(clause.slice(len).trimStart());
       if(!task || (!addressed && !imperative.test(task))) continue;
       targets=[...new Set(matches.filter(m=>m.alias.length===len).map(m=>m.id))];
     }
@@ -77,10 +77,9 @@ export function groupDecision({employeeId,config,room,event},detail={}) {
   }
   if(!mine.length&&!ambiguous&&detail.openRoom===true&&!detail.mentionsOnly&&!text.includes('@')) {
     const question=text.trim();
-    const addressed=emps.some(p=>p.aliases.some(name=>question.startsWith(name)));
-    const isRequest=/[?？]$|(?:吗|么|呢)[。！!]*$|^(?:请|麻烦|帮我|帮忙|怎么|如何|为什么|能否|能不能|有没有|谁能|多少|什么|哪里|什么时候)/u.test(question);
+    const addressed=emps.some(p=>p.aliases.some(name=>question.startsWith(name)&&question!==name));
     const elected=emps.map(p=>p.id).sort()[0];
-    if(!addressed&&isRequest&&employeeId===elected)return {action:'work',text:question};
+    if(question&&!addressed&&employeeId===elected)return {action:'work',text:question};
   }
   if(ambiguous) return config.contactId===employeeId ? {action:'clarify'} : yieldTurn;
   return mine.length ? {action:'work',text:mine.map(m=>m.task).join('；'),...(detail.clauseIndices===true?{clauses:mine.map(m=>m.index)}:{})} : yieldTurn;

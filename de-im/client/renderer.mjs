@@ -199,7 +199,7 @@ export function App(){
   return <ErrorBoundary><AuthGate><Workspace/></AuthGate></ErrorBoundary>
 }
 `)
-transform('stores/participants.ts','1bbad6e68bdd8c7a0d37c5ab',keep=>keep(1).replaceAll('role: p.role ?? undefined,', 'role: p.role ?? undefined, ...{department:(p as {department?:string}).department},'))
+transform('stores/participants.ts','1bbad6e68bdd8c7a0d37c5ab',keep=>keep(1).replaceAll('role: p.role ?? undefined,', 'role: p.role ?? undefined, ...{department:(p as {department?:string}).department,serviceAccess:(p as {serviceAccess?:string}).serviceAccess,runtimeState:(p as {runtimeState?:string}).runtimeState},'))
 transform('desktop/Rail.tsx','c6bf0c09cb771fce7d2b47fb',`import {useState,type ReactNode} from 'react'
 import {useParticipants} from '@/stores/participants'
 import {useAuth} from '@/stores/auth'
@@ -214,16 +214,24 @@ export function Rail({children,mobile=false}:{children:ReactNode;mobile?:boolean
   const {user,companies}=useAuth()
   const list=useConversations(s=>s.list)
   const [search,setSearch]=useState(''),[opening,setOpening]=useState(''),[error,setError]=useState('')
+  const runtime=(p:typeof byId[string])=>(p as {runtimeState?:string}).runtimeState||'unknown'
+  const stateLabel:Record<string,string>={running:'在线',paused:'已暂停',offline:'离线',pending:'准备中',unknown:'状态待确认'}
+  const access=(p:typeof byId[string])=>(p as {serviceAccess?:string}).serviceAccess
   const dept=(p:typeof byId[string])=>p.kind==='agent'?'数字员工':(p as {department?:string}).department||'未分部门'
   const people=Object.values(byId).filter(p=>p.id!==user?.id && !p.departedAt && (p.name+' '+dept(p)).toLowerCase().includes(search.trim().toLowerCase())).sort((a,b)=>dept(a).localeCompare(dept(b),'zh')||a.name.localeCompare(b.name,'zh'))
-  async function openChat(id:string,existing?:string){
+  useEffect(()=>{
+    if(loaded&&Object.values(byId).some(p=>p.kind==='agent'&&!p.departedAt&&access(p)==='direct'&&!useConversations.getState().list.some(c=>c.kind==='direct'&&c.members.includes(p.id))))void useConversations.getState().reload()
+  },[byId,loaded,tab])
+  async function openChat(id:string,existing?:string,agent=false){
     if(opening)return
     const before=useAuth.getState();setOpening(id);setError('')
     try{
-      const room=existing||(await deHttp<{id:string}>('/conversations/direct',{method:'POST',body:JSON.stringify({otherId:id})})).id
-      if(!existing)await useConversations.getState().reload()
+      if(agent&&!existing)await useConversations.getState().reload()
+      const room=agent?useConversations.getState().list.find(c=>c.kind==='direct'&&c.members.includes(id))?.id:existing||(await deHttp<{id:string}>('/conversations/direct',{method:'POST',body:JSON.stringify({otherId:id})})).id
+      if(!agent&&!existing)await useConversations.getState().reload()
       const current=useAuth.getState()
-      if(current.user?.id!==before.user?.id||current.activeCompanyId!==before.activeCompanyId)return
+      if(current.user?.id!==before.user?.id||current.activeCompanyId!==before.activeCompanyId||current.token!==before.token)return
+      if(!room){setError('暂未同步到该员工的私聊，请稍后点击「查看会话」重试。');return}
       if(!useConversations.getState().list.some(c=>c.id===room&&c.kind==='direct'&&c.members.includes(id)))throw Error('STALE')
       useApp.getState().selectConversation(room);select('消息')
     }catch{setError('未能打开私聊，请刷新通讯录并确认对方仍在职。')}
@@ -240,7 +248,8 @@ export function Rail({children,mobile=false}:{children:ReactNode;mobile?:boolean
           <h1 className="mb-6 text-xl font-semibold">{tab}</h1>
           {tab==='知识库'?<p>暂无已授权的知识库</p>:tab==='我的'?<><p>{user?.name}</p><p className="text-sm text-ink-500">{companies[0]?.name}</p><button className="mt-8 rounded-lg border px-4 py-2" onClick={logout}>退出登录</button></>:!loaded?'正在加载通讯录…':<><input aria-label="搜索同事或部门" className="w-full rounded-lg border p-3" placeholder="搜索姓名或部门" value={search} onChange={e=>setSearch(e.target.value)}/>{error&&<p role="alert">{error}</p>}{!people.length?'暂无匹配联系人':people.map((p,i)=>{
             const direct=list.find(c=>c.kind==='direct'&&c.members.includes(p.id))
-            return <div key={p.id}>{(!i||dept(people[i-1])!==dept(p))&&<h2 className="mt-5 text-sm text-ink-500">{dept(p)}</h2>}<div className="flex items-center border-b py-4 gap-3"><span>{p.name}</span>{p.kind==='agent'&&<span>{p.role}</span>}{(direct||(enabled&&p.kind==='human'))&&<button disabled={!!opening} className="ml-auto text-skype-deep" onClick={()=>openChat(p.id,direct?.id)}>{opening===p.id?'打开中…':direct?'查看会话':'发起私聊'}</button>}</div></div>
+            const restricted=p.kind==='agent'&&(access(p)==='group'||access(p)==='none')
+            return <div key={p.id}>{(!i||dept(people[i-1])!==dept(p))&&<h2 className="mt-5 text-sm text-ink-500">{dept(p)}</h2>}<div className="flex items-center border-b py-4 gap-3"><span>{p.name}</span>{p.kind==='agent'&&<><span>{p.role}</span><small className={runtime(p)==='running'?'text-emerald-700':'text-ink-500'}>{stateLabel[runtime(p)]||'状态待确认'}</small></>}{restricted?<span className="ml-auto text-sm text-ink-500">{access(p)==='group'?'仅群聊服务':'暂无权限'}</span>:(direct||p.kind==='agent'||(enabled&&p.kind==='human'))&&<button disabled={!!opening} className="ml-auto text-skype-deep" onClick={()=>openChat(p.id,direct?.id,p.kind==='agent')}>{opening===p.id?'打开中…':direct||p.kind==='agent'?'查看会话':'发起私聊'}</button>}</div></div>
           })}</>}
         </section>}
       </div>

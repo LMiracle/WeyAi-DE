@@ -36,6 +36,7 @@ var (
 // their parents operator-owned. Only the latter is mounted, as a read-only file.
 // Env includes DE_INTERNAL_TOKEN; never log Config or expose it to DE-Server.
 type Config struct {
+	generation                                               string
 	Socket, NodeID, TenantID, Network, ImageID, SlotWrapPath string
 	Env                                                      map[string]string
 	Limits                                                   Limits
@@ -72,6 +73,15 @@ type Client struct {
 
 var _ Allocator = (*Client)(nil)
 
+func volumeKey(path string) bool {
+	return path == "/node-keys/de_slot_wrap" || regexp.MustCompile(`^/node-keys-[a-f0-9]{32}/de_slot_wrap$`).MatchString(path)
+}
+func validWrap(c Config) bool {
+	if c.SlotWrapPath == "/node-keys-"+c.TenantID+"/de_slot_wrap" && c.Network == Project42(c.NodeID, c.TenantID)+"_managed" {
+		return true
+	}
+	return validFile(c.SlotWrapPath)
+}
 func validFile(p string) bool {
 	info, e := os.Lstat(p)
 	return e == nil && info.Mode().IsRegular() && info.Size() > 0
@@ -79,7 +89,7 @@ func validFile(p string) bool {
 
 // New validates local policy without reading secret content or contacting Docker.
 func New(c Config) (*Client, error) {
-	if !identifier.MatchString(c.NodeID) || !identifier.MatchString(c.TenantID) || !identifier.MatchString(c.Network) || c.Network == "bridge" || c.Network == "host" || c.Network == "none" || !strings.HasPrefix(c.ImageID, "sha256:") || !fullID.MatchString(strings.TrimPrefix(c.ImageID, "sha256:")) || !filepath.IsAbs(c.Socket) || !filepath.IsAbs(c.SlotWrapPath) || filepath.Clean(c.SlotWrapPath) != c.SlotWrapPath || c.Socket == c.SlotWrapPath || !validFile(c.SlotWrapPath) || c.Limits.Memory < 6<<20 || c.Limits.PidsLimit <= 0 || c.Limits.NanoCPUs <= 0 {
+	if !identifier.MatchString(c.NodeID) || !identifier.MatchString(c.TenantID) || !identifier.MatchString(c.Network) || c.Network == "bridge" || c.Network == "host" || c.Network == "none" || !strings.HasPrefix(c.ImageID, "sha256:") || !fullID.MatchString(strings.TrimPrefix(c.ImageID, "sha256:")) || !filepath.IsAbs(c.Socket) || !filepath.IsAbs(c.SlotWrapPath) || filepath.Clean(c.SlotWrapPath) != c.SlotWrapPath || c.Socket == c.SlotWrapPath || !validWrap(c) || c.Limits.Memory < 6<<20 || c.Limits.PidsLimit <= 0 || c.Limits.NanoCPUs <= 0 {
 		return nil, ErrInvalid
 	}
 	if c.Env["DE_INTERNAL_TOKEN"] == "" || c.Env["DE_IM_URL"] == "" || c.Env["DE_MODEL_URL"] == "" {
@@ -136,7 +146,7 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 	case 409:
 		return ErrConflict
 	case 204, 304:
-		if out == nil && method == "POST" {
+		if out == nil && (method == "POST" || (method == "DELETE" && resp.StatusCode == 204)) {
 			return nil
 		}
 	case 200, 201:
@@ -222,11 +232,14 @@ const secret = "/run/secrets/de_slot_wrap"
 func (c *Client) prepare(ctx context.Context, a Assignment) (plan, error) {
 	var p plan
 	cfg := c.cfg
-	if a.NodeID != cfg.NodeID || a.TenantID != cfg.TenantID || a.ImageID != cfg.ImageID || !identifier.MatchString(a.EmployeeID) || !identifier.MatchString(a.AssignmentID) || !validFile(cfg.SlotWrapPath) {
+	if a.NodeID != cfg.NodeID || a.TenantID != cfg.TenantID || a.ImageID != cfg.ImageID || !identifier.MatchString(a.EmployeeID) || !identifier.MatchString(a.AssignmentID) || !validWrap(cfg) {
 		return p, ErrInvalid
 	}
 	key := sha256.Sum256([]byte(a.NodeID + "\x00" + a.TenantID + "\x00" + a.EmployeeID))
 	p.name = fmt.Sprintf("de-client-%x", key[:20])
+	if cfg.generation != "" {
+		p.name += "-v-" + cfg.generation
+	}
 	p.volume = p.name + "-data"
 	p.labels = map[string]string{"de.managed": "de-node", "de.node": a.NodeID, "de.tenant": a.TenantID, "de.employee": a.EmployeeID, "de.assignment": a.AssignmentID, "de.image": a.ImageID}
 	var n struct {
@@ -248,6 +261,10 @@ func (c *Client) prepare(ctx context.Context, a Assignment) (plan, error) {
 		return p, e
 	}
 	p.image = img.Config
+	// Docker inherits image labels. Accept the release marker only when pinned by the image itself.
+	if version, ok := img.Config.Labels["io.weyai.worker.group"]; ok {
+		p.labels["io.weyai.worker.group"] = version
+	}
 	if img.ID != cfg.ImageID || len(p.image.Entrypoint) == 0 || len(p.image.Healthcheck.Test) == 0 || p.image.Healthcheck.Test[0] == "NONE" || len(p.image.Volumes) != 1 {
 		return p, ErrConflict
 	}
@@ -260,9 +277,9 @@ func (c *Client) prepare(ctx context.Context, a Assignment) (plan, error) {
 		}
 	}
 	p.host = hostConfig{Limits: cfg.Limits, NetworkMode: cfg.Network, Init: true, ReadonlyRootfs: true, CapDrop: []string{"ALL"}, SecurityOpt: []string{"no-new-privileges"}, IpcMode: "private", CgroupnsMode: "private", MemorySwap: cfg.Limits.Memory, Tmpfs: map[string]string{"/tmp": "rw,noexec,nosuid,nodev,size=256m,mode=1777"}, Mounts: []mount{{Type: "volume", Source: p.volume, Target: "/data"}, {Type: "bind", Source: cfg.SlotWrapPath, Target: secret, ReadOnly: true}}}
-	if cfg.SlotWrapPath == "/node-keys/de_slot_wrap" {
+	if volumeKey(cfg.SlotWrapPath) {
 		project := strings.TrimSuffix(cfg.Network, "_managed")
-		if project == cfg.Network || !regexp.MustCompile(`^derc[23][a-z0-9]{2,24}$`).MatchString(project) {
+		if project == cfg.Network || !regexp.MustCompile(`^derc[234][a-z0-9]{2,24}$`).MatchString(project) {
 			return p, ErrInvalid
 		}
 		name := project + "_nodewrap"
@@ -281,6 +298,17 @@ func (c *Client) prepare(ctx context.Context, a Assignment) (plan, error) {
 	p.host.RestartPolicy.Name = "unless-stopped"
 	return p, nil
 }
+
+// Ownership survives image changes. Existing legacy labels are only valid
+// with their original pinned image; never silently adopt a legacy volume.
+func (p plan) volumeLabels() map[string]string {
+	labels := map[string]string{"de.volume": "employee-v1"}
+	for _, key := range []string{"de.node", "de.tenant", "de.employee", "de.assignment", "de.managed"} {
+		labels[key] = p.labels[key]
+	}
+	return labels
+}
+
 func (c *Client) checkVolume(ctx context.Context, p plan, create bool) error {
 	var v struct {
 		Name, Driver, Scope string
@@ -289,7 +317,7 @@ func (c *Client) checkVolume(ctx context.Context, p plan, create bool) error {
 	get := func() error { return c.call(ctx, "GET", "/volumes/"+p.volume, nil, &v) }
 	e := get()
 	if e == ErrNotFound && create {
-		if e = c.call(ctx, "POST", "/volumes/create", map[string]any{"Name": p.volume, "Driver": "local", "Labels": p.labels}, nil); e != nil && e != ErrConflict {
+		if e = c.call(ctx, "POST", "/volumes/create", map[string]any{"Name": p.volume, "Driver": "local", "Labels": p.volumeLabels()}, nil); e != nil && e != ErrConflict {
 			return e
 		}
 		e = get()
@@ -297,7 +325,7 @@ func (c *Client) checkVolume(ctx context.Context, p plan, create bool) error {
 	if e != nil {
 		return e
 	}
-	if v.Name != p.volume || v.Driver != "local" || v.Scope != "local" || len(v.Options) > 0 || !reflect.DeepEqual(v.Labels, p.labels) {
+	if v.Name != p.volume || v.Driver != "local" || v.Scope != "local" || len(v.Options) > 0 || (!reflect.DeepEqual(v.Labels, p.volumeLabels()) && !reflect.DeepEqual(v.Labels, p.labels)) {
 		return ErrConflict
 	}
 	return nil
@@ -458,9 +486,9 @@ func (c *Client) matches(p plan, d inspection) bool {
 		case "/data":
 			data = m.Type == "volume" && m.Driver == "local" && m.Name == p.volume && m.RW
 		case "/run/secrets":
-			wrap = c.cfg.SlotWrapPath == "/node-keys/de_slot_wrap" && m.Type == "volume" && m.Driver == "local" && m.Name == strings.TrimSuffix(c.cfg.Network, "_managed")+"_nodewrap" && !m.RW
+			wrap = volumeKey(c.cfg.SlotWrapPath) && m.Type == "volume" && m.Driver == "local" && m.Name == strings.TrimSuffix(c.cfg.Network, "_managed")+"_nodewrap" && !m.RW
 		case secret:
-			wrap = c.cfg.SlotWrapPath != "/node-keys/de_slot_wrap" && m.Type == "bind" && sameBind(c.cfg.SlotWrapPath, m.Source) && !m.RW
+			wrap = !volumeKey(c.cfg.SlotWrapPath) && m.Type == "bind" && sameBind(c.cfg.SlotWrapPath, m.Source) && !m.RW
 		}
 	}
 	return data && wrap
