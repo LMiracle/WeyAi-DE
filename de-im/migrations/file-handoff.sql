@@ -19,6 +19,10 @@ BEGIN
                AND conversation_id=NEW.conversation_id AND employee=NEW.author_id) THEN
         d:=current_setting('weyde.group_draft',true)::jsonb;
         r:=current_setting('weyde.group_roster_draft',true)::jsonb;
+        IF EXISTS (SELECT 1 FROM de_group_chain c WHERE c.company_id=NEW.company_id AND c.conversation_id=NEW.conversation_id
+            AND c.root=NEW.quoted_message_id AND c.author=NEW.author_id AND c.reply=current_setting('weyde.continuation',true)) THEN
+            RETURN NEW;
+        END IF;
         INSERT INTO de_group_chain SELECT NEW.company_id, NEW.conversation_id, NEW.quoted_message_id, NEW.id,
           NEW.author_id, (d->>3)::uuid, c.revision, (r->>4)::uuid FROM de_group_clock c WHERE
           c.company_id=NEW.company_id AND c.conversation_id=NEW.conversation_id

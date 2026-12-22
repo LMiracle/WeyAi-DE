@@ -78,7 +78,7 @@ func TestRestart(t *testing.T) {
 				t.Error("signature or sequence")
 			}
 			a := m["report"].(map[string]any)
-			if len(a) != 15 || a["ip"] != "" || a["os"] != "linux" || a["kernel"] == "" || a["hostname"] == "" {
+			if len(a) != 22 || a["restoreInspect"] != true || a["restoreSwitch"] != true || a["restoreMerge"] != true || a["restoreAudit"] != true || a["restoreStage"] != true || a["manualBackup"] != true || a["snapshotVerify"] != true || a["ip"] != "" || a["os"] != "linux" || a["kernel"] == "" || a["hostname"] == "" {
 				t.Errorf("report %v", a)
 			}
 			for _, k := range strings.Fields("hostname os kernel arch ip dockerVersion dockerStatus version") {

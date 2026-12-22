@@ -44,3 +44,8 @@ assert.equal(open('a','小张你好').action,'yield');
 assert.equal(open('b','帮我整理这份报告','h',[room.members[0],room.members[2]]).action,'work');
 assert.equal(route('今天进度怎样？').action,'yield');
 console.log('PASS custom room election, single recipient, no cross-talk');
+
+for(const who of ['a','b'])for(const text of ['@all 通知','@所有人 通知','@全体成员 通知','@a @b 通知','@小陈 @小张 通知'])assert.equal(open(who,text).action,'work',text)
+assert.equal(open('a','@a @h 通知').action,'work');assert.equal(open('b','@a @h 通知').action,'yield');
+assert.equal(open('a','@all 通知','b').action,'yield');assert.equal(open('a','@allison 通知').action,'yield');
+console.log('PASS room broadcast and multiple recipients');

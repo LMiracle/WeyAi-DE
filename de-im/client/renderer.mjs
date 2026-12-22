@@ -585,7 +585,8 @@ update('App.tsx',"    if(event.type==='de.removed'){",`    if(event.type==='de.w
       clearWork(event.conversationId)`)
 update('App.tsx','function Workspace(){',`import {deWorkEvent,clearWork} from '@/deWork'
 function Workspace(){`)
-update('desktop/ChatPane.tsx','export function ChatPane() {',`import {WorkBadge} from '@/deWork'
+update('desktop/ChatPane.tsx','              const delay = wasInitial ? Math.min(i * 30, 200) : 0',`              const delay = wasInitial ? Math.min(i * 30, 200) : chatDelay(list,i,author?.kind==='agent')`)
+update('desktop/ChatPane.tsx','export function ChatPane() {',`import {WorkBadge,chatDelay} from '@/deWork'
 export function ChatPane() {`)
 update('desktop/ChatPane.tsx','<MessageRow msg={m} author={author} delay={delay} animate={firstAnimation} />',`<MessageRow msg={m} author={author} delay={delay} animate={firstAnimation} />
                   <WorkBadge message={m}/>`)
@@ -606,20 +607,32 @@ export function deWorkEvent(event:Omit<Work,'received'>){
 export function clearWork(room:string){
   useWork.setState(Object.fromEntries(Object.entries(useWork.getState()).filter(([,v])=>v.conversationId!==room)),true)
 }
+export function chatDelay(list:readonly Message[],i:number,agent:boolean){
+  const current=list[i];if(!agent||!current?.quotedMessageId)return 0
+  let ms=0
+  for(let j=i-1;j>=0&&j>=i-2;j--){
+    const prev=list[j];if(!prev||prev.authorId!==current.authorId||prev.quotedMessageId!==current.quotedMessageId)break
+    ms+=Math.min(1150,360+Array.from(prev.body||'').length*22)
+  }
+  return ms
+}
 export function WorkBadge({message}:{message:Message&{workState?:State}}){
   const live=useWork(s=>s[message.id])
   const [expired,setExpired]=useState(false)
+  const [elapsed,setElapsed]=useState(0)
   const entry=live?.conversationId===message.conversationId?live:null
   const saved=message.workState
   const state=saved&&saved!=='running'&&entry?.state==='running'?saved:entry?.state??saved
   useEffect(()=>{
     if(state!=='running')return
+    const start=entry?.received??Date.now()
+    const tick=setInterval(()=>setElapsed(Date.now()-start),500)
     const timer=setTimeout(()=>setExpired(true),Math.max(0,600000-(Date.now()-(entry?.received??Date.now()))))
-    return ()=>clearTimeout(timer)
+    return ()=>{clearInterval(tick);clearTimeout(timer)}
   },[state,entry])
   if(!state||!Object.hasOwn(labels,state))return null
   const value=expired&&state==='running'?'unknown':state
-  return <small role="status" data-work={value} className={'block text-right text-xs '+(value==='failed'?'text-red-600':value==='completed'?'text-emerald-700':'text-ink-500')}>{labels[value]}</small>
+  return <small role="status" data-work={value} className={'block text-right text-xs '+(value==='failed'?'text-red-600':value==='completed'?'text-emerald-700':'text-ink-500')}>{value==='running'?(elapsed<3000?'收到，我看一下。':elapsed<20000?'正在处理，稍等一下。':'还在处理中，已用 '+Math.floor(elapsed/1000)+' 秒'):labels[value]}</small>
 }
 `)
 import {knowledge} from './knowledge.mjs'

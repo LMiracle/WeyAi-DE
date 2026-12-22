@@ -25,6 +25,8 @@ class Fixture(BaseHTTPRequestHandler):
                 import time
                 with open('/tmp/inflight-count','a') as f:f.write('1')
                 time.sleep(45)
+            if 'BURST-B' in str(body['messages'][-1]):text='BURST-OK' if 'BURST-A' in str(body['messages'][-1]) else 'BURST-LOST'
+            if 'VOICE53-CHECK' in str(body['messages'][-1]):text='## **进展**\n\n- 已经发了。\n\n- 明天再跟。'
             message=dict(role='assistant',content=text)
             if body.get('stream'):
                 head=dict(id='chatcmpl-node20',model=model,object='chat.completion.chunk',created=1)

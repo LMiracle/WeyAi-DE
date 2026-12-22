@@ -24,6 +24,7 @@ from urllib.parse import urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'resident'))
 from model_bridge import require
 from employee_identity import encode, guard, load
+from chat_voice import VOICE
 from resident_capability import validate
 from turn_host import TurnHost, code
 from group_peer import GroupPeer
@@ -430,7 +431,7 @@ class TextHost(TurnHost):
         if hasattr(self,'dsh_reply'):
             reply=self.dsh_reply(job);self._check(epoch)
             return {'text':guard(self.profile,reply)}
-        rows = [dict(role='system',content='负责人私聊。只回复中文纯文本，不执行工具，不声称执行了操作。'), *job['messages'][1:]]
+        rows = [dict(role='system',content=VOICE+'负责人私聊。只回复中文纯文本，不执行工具，不声称执行了操作。'), *job['messages'][1:]]
         if self.external:
             require(not job.get('files'),'LOCAL_ATTACHMENTS_ONLY')
             prefix='在线：'
@@ -466,6 +467,7 @@ class TextHost(TurnHost):
 
 
 class NativeDirect(Direct):
+    native_bursts=True
     # Keep native messages/reply, receipt readback, context and durable inbox.
     # Never initialize v1.3's WSL kit, file RPC or executable tool loop.
     def __init__(self, host, peer, boot):
@@ -1047,6 +1049,11 @@ class Worker:
 
     def command(self, op, body):
         if op=='interruptShell':return self.interrupt_shell(body)
+        if self.node_id and op=='pause':
+            # Never leave a queued pause behind a long turn after the HTTP caller timed out.
+            require(self.lock.acquire(blocking=False),'SLOT_BUSY')
+            try:return self._command(op,body)
+            finally:self.lock.release()
         if op=='activate':
             # Never block the deadline watcher behind a renewal waiting for a turn.
             with self.lock:

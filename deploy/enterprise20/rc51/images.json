@@ -1,0 +1,7 @@
+{
+  "server": "sha256:0be0c56e9c85eebecd3f1543fba94aeb6c6bc1814c15abc68ba709effa6744d9",
+  "im": "sha256:ad1fb95202e47179565ad0b732b5ba902b43368c8b95c5bf5301dce976fd13be",
+  "worker": "sha256:ae0e120cb60a72e1e5b3d0518dda3ae491c524374e97e20cd6dabcb19c6f7a10",
+  "member": "sha256:e7b9598a460e26496bb54154c1cbc724f011c093dce28501ec82b9f2b419519e",
+  "candidate": "sha256:05359fe46c8d30fcf75ac62e19f2e715e79f8b4b9e80fbab67e2258cddbc963c"
+}

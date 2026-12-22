@@ -2,6 +2,7 @@
 import hashlib,tempfile
 from pathlib import Path
 from employee_identity import system
+from chat_voice import VOICE,deliverable
 from model_bridge import require
 from runtime16 import Runtime,config,preset,SKILLS,verify_skill
 from local_provider import local_provider
@@ -27,12 +28,12 @@ def attach(host,model,boot):
     if set(plugins)&SKILLS.keys():
         policy+='按要求调用一次技能，读完立即输出简短交接单。仅用原始事实，不增加任何期限或承诺。'
     if 'tool-bash' in plugins:
-        policy+='附件位于工作区，使用 bash 处理文件。必须通过工具接口调用，不在回复里展示工具调用 JSON。仅在当前目录工作，不能联网。工具 stderr 中的 landlock-run 和 DE shell 是隔离提示，不代表命令失败；以退出码和实际文件为准，写入后检查结果。交付时写入新的 txt 或 md 文件并回复文件名。'
+        policy+='附件位于工作区，使用 bash 处理文件。必须通过工具接口调用，不在回复里展示工具调用 JSON。仅在当前目录工作，不能联网。工具 stderr 中的 landlock-run 和 DE shell 是隔离提示，不代表命令失败；以退出码和实际文件为准，写入后检查结果。仅在对方明确要求文件时才交付新的 txt 或 md 文件。'
     if 'tool-fs' in plugins:
-        policy+='信息齐全时按需使用工具，交付文档时直接用 write 写入工作区根目录的新文件，成功后回复文件名。'
+        policy+='信息齐全时按需使用工具，仅在用户明确要求交付文件时才用 write 写入工作区根目录的新文件，成功后回复文件名。'
     if model.name=='qwen2.5:1.5b' and not model.external:
         policy='普通对话直接用 final 回复，不要输出工具调用 JSON。仅文件任务按需使用工具，缺必要信息先询问。'
-    persona=system(host.profile,policy,literal_intro=model.external or model.name!='qwen2.5:1.5b')
+    persona=system(host.profile,policy+VOICE,literal_intro=model.external or model.name!='qwen2.5:1.5b')
     preset(persona,plugins)
     for selected in set(plugins)&SKILLS.keys():
         require(not model.external,'LOCAL_PLUGINS_ONLY')
@@ -130,6 +131,7 @@ def attach(host,model,boot):
             # Keep the user's response constraints last, not the storage metadata.
             prompt='本条附件在工作区：'+job['files']+'\n用户要求：'+prompt
         answer=turn(job['origin'],boot['direct'],prompt,persona,False)
+        if not deliverable(job['messages'][-1]['content']):return answer
         for name in sorted(set(ws.names())-before):
             if name not in answer or not re.fullmatch(r'[\w][\w .-]{0,62}\.(md|txt)',name,re.I):continue
             path=ws.check(ws.path(name))

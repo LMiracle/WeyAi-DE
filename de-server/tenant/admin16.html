@@ -25,7 +25,7 @@
 </fieldset>
 <div class="line"><button id="nodeRefresh">刷新节点</button><label class="auto"><input type="checkbox" role="switch" id="nodeAuto">每 30 秒自动刷新</label><small id="nodeNotice" role="status"></small></div>
 <div id="nodeRows"></div></fieldset></section>
-<div id="enterprise"><section><h2>组织与成员</h2><form id="createDepartment"><label>部门名称<input name="name" required></label><label>上级部门<select name="parent"></select></label><button>新增部门</button></form><p id="departments"></p><form id="createMember"><label>成员姓名<input name="name" required></label><label>所属部门<select name="department" required></select></label><button>添加成员</button></form><div id="members"></div></section>
+<div id="enterprise"><section id="versions51" hidden><h2>版本中心 · 数字员工</h2><small>已批准的候选版本。节点缺少镜像时会从已配置的发布库获取，校验失败不会停机。</small><div id="catalog51"></div><div id="batch52"></div></section><section><h2>组织与成员</h2><form id="createDepartment"><label>部门名称<input name="name" required></label><label>上级部门<select name="parent"></select></label><button>新增部门</button></form><p id="departments"></p><form id="createMember"><label>成员姓名<input name="name" required></label><label>所属部门<select name="department" required></select></label><button>添加成员</button></form><div id="members"></div></section>
 <section><h2>数字员工</h2><form id="onboard"><label id="placementBox" hidden>部署位置<select id="placement"></select></label><label>员工姓名<input name="name" required maxlength="48"></label><label>岗位<input name="role" required maxlength="48"></label><label>负责人<select name="owner" required></select></label><label>授权模型<select name="modelName" required></select></label><small id="modelHint" role="status"></small>
 <fieldset id="employeeProvider" hidden disabled><legend>员工专属模型授权</legend>
 <small id="providerRoute"></small><label>员工 APIKey<input name="apiKey" type="password" required autocomplete="new-password" minlength="8" maxlength="4096"></label>
@@ -349,14 +349,90 @@ model.onchange=()=>{
 const preferred='openai/gpt-6.2-sol',allowed=[...(s.remoteModels||[]),...s.localModels];
 select(model,[...new Set([preferred,...allowed])].map(id=>({id,name:id.replace(/^openai\//,'')+(id===preferred?' · 默认':'')+(!allowed.includes(id)?'（未授权）':'')})));model.onchange();
 select($('[name=parent]'),[{id:'',name:'无上级'},...s.departments]);select($('[name=department]'),s.departments);select($('[name=owner]'),s.members.filter(m=>m.active));$('#departments').textContent=(s.sync==='synced'?'通讯录已同步':'通讯录待同步')+' · '+(s.departments.map(x=>x.name).join(' / ')||'请先创建部门');
+renderVersions(s);
 for(const e of s.employees)$('#employees').append(employeeRow(s,e))}
 function migrationTargets(s,e){
  if(s.migrationEnabled!==true||!e.nodeId||e.status!=='running'||(e.runtimeStatus||e.status)!=='running'||e.taskStage==='pending'||
     !s.localModels.includes(e.modelName)||e.modelName.startsWith('openai/')||s.remoteModels?.includes(e.modelName))return [];
  return (s.deploymentNodes||[]).filter(n=>n.id&&n.id!==e.nodeId);
 }
+function renderBatch(s){
+ const box=$('#batch52'),tenant=s.actor.tenant,b=s.batch52,people=s.employees;
+ const stamp=JSON.stringify([tenant,b,s.batchHistory,s.versionCatalog,people.map(e=>[e.id,e.name,e.nodeId,e.modelGrant,e.workerImage,e.status])]);
+ if(box.dataset.view===stamp)return;
+ box.dataset.view=stamp;box.replaceChildren();if(!s.versionCatalog)return;
+ const guard=()=>{if(tenant!==tenantId||box.dataset.view!==stamp)throw Error('STALE')};
+ node(box,'h3','批量升级');
+ if(s.batchHistory?.length){
+  const history=node(box,'details','');node(history,'summary','批次历史 · 最近 20 次');
+  const status=node(history,'select','');status.setAttribute('aria-label','历史批次状态');
+  for(const [value,title] of Object.entries({'':'全部状态',running:'执行中',paused:'已暂停',cancelling:'取消中',failed:'失败',cancelled:'已取消',done:'成功'}))node(status,'option',title).value=value;
+  const query=node(history,'input','');query.type='search';query.placeholder='员工、版本或批次编号';query.setAttribute('aria-label','搜索批次');
+  const records=[];const empty=node(history,'small','没有符合条件的批次');empty.hidden=true;
+  function filter(){
+   const text=query.value.trim().toLowerCase();
+   for(const [r,el] of records)el.hidden=!!((status.value&&status.value!==r.stage)||!(el.textContent+' '+r.requestId).toLowerCase().includes(text));
+   empty.hidden=records.some(([,el])=>!el.hidden);
+  }
+  query.oninput=status.onchange=filter;
+  for(const r of s.batchHistory){
+   const state={running:'执行中',paused:'已暂停',cancelling:'取消中',failed:'失败',cancelled:'已取消',done:'成功'};
+   const record=node(history,'div',`${r.requestId.slice(0,8)} ${r.version} · ${state[r.stage]} ${r.completed}/${r.ids.length} ${r.error||''}`);
+   records.push([r,record]);record.dataset.batchId=r.requestId;
+   if(r.retryOf)node(record,'small','重试自 '+r.retryOf.slice(0,8));
+   node(record,'small',r.ids.map(id=>people.find(e=>e.id===id)?.name||id).join(' → '));
+  }
+ }
+ if(b){
+  const names=b.ids.map(id=>people.find(e=>e.id===id)?.name||id);
+  const text={running:'执行中',paused:'已暂停派发',cancelling:'取消中',cancelled:'已取消',failed:'已停止',done:'已完成'};
+  node(box,'b',`${b.version} · ${b.waiting?'等待节点空闲':text[b.stage]} · 已完成 ${b.completed}/${names.length}`);
+  names.forEach((name,i)=>node(box,'div',`${i+1}. ${name} · `+(i<b.completed?'已完成':i===b.completed&&b.stage==='failed'?'失败：'+b.error:i===b.completed&&b.current?'处理中':(['cancelled','failed','cancelling'].includes(b.stage)?'未执行':'等待派发'))));
+  if(b.stage==='failed')action(box,'重试未完成员工',async()=>{
+   guard();if(confirm('重新核对授权和原实例，仅升级：'+names.slice(b.completed).join(' → ')+'？'))
+    await change('batchRetry',{parent:b.requestId,requestId:crypto.randomUUID().replaceAll('-','')});
+  });
+  if(['running','paused','cancelling'].includes(b.stage)){
+   node(box,'small','暂停或取消仅影响尚未派发的员工，当前操作会继续。');
+   const control=(label,op)=>action(box,label,async()=>{guard();if(op!=='cancel'||confirm('取消剩余未派发的升级？'))await change('batchControl',{requestId:b.requestId,action:op})});
+   if(b.stage!=='cancelling'){b.stage==='paused'?control('继续批次','resume'):control('暂停批次','pause');control('取消批次','cancel')}
+   return;
+  }
+ }
+ const picker=node(box,'select','');picker.setAttribute('aria-label','批量目标版本');
+ for(const version of Object.keys(s.versionCatalog))node(picker,'option',version).value=version;
+ const filter52=(title,items)=>{
+  const select=node(box,'select','');select.setAttribute('aria-label',title);node(select,'option','全部'+title).value='';
+  for(const [value,label] of items)node(select,'option',label).value=value;
+  select.onchange=choose;return select;
+ };
+ const hosts=filter52('部署节点',new Map(people.filter(e=>e.nodeId).map(e=>[e.nodeId,s.deploymentNodes?.find(n=>n.id===e.nodeId)?.name||e.nodeId])));
+ const sources=filter52('当前版本',new Map(people.filter(e=>e.workerImage).map(e=>[e.workerImage,Object.keys(s.versionCatalog).find(k=>s.versionCatalog[k]===e.workerImage)||e.workerImage.slice(7,19)])));
+ const choices=node(box,'div',''),ids=[];
+ function choose(){
+  choices.replaceChildren();ids.length=0;
+  for(const e of people){
+   if((hosts.value&&hosts.value!==e.nodeId)||(sources.value&&sources.value!==e.workerImage))continue;
+   if(!e.nodeId||!e.workerImage||e.workerImage===s.versionCatalog[picker.value]||e.modelGrant!=='granted'||!['running','paused'].includes(e.status))continue;
+   const label=node(choices,'label',''),cb=node(label,'input','');cb.type='checkbox';cb.value=e.id;label.append(e.name);
+   cb.onchange=()=>{if(cb.checked)ids.push(e.id);else ids.splice(ids.indexOf(e.id),1)};
+  }
+  if(!choices.children.length)node(choices,'small','当前没有可升级的员工');
+ }
+ picker.onchange=choose;choose();node(box,'small','按勾选顺序逐人升级，任一失败即停止。');
+ action(box,'启动批次',async()=>{guard();if(!ids.length){alert('请先勾选员工');return}
+ const order=ids.map(id=>people.find(e=>e.id===id).name).join(' → ');
+ if(confirm(`升级至 ${picker.value}：${order}。确认启动？`))await change('batchUpgrade',{version:picker.value,ids:[...ids],requestId:crypto.randomUUID().replaceAll('-','')})});
+}
+function renderVersions(s){
+renderBatch(s);
+$('#versions51').hidden=!s.versionCatalog;$('#catalog51').replaceChildren();
+for(const [name,pin] of Object.entries(s.versionCatalog||{})){
+  const entry=node($('#catalog51'),'div','');entry.className='line';node(entry,'b',name);node(entry,'small',pin.slice(7,19));node(entry,'span','本企业已部署 '+s.employees.filter(x=>x.workerImage===pin).length+' 人');
+}
+}
 function nodeSnapshot(s,e){
- return e.nodeId?JSON.stringify([e.nodeId,e.workerImage,e.upgrade,e.snapshot,e.upgradeVersions,e.upgradeCheck,e.status,e.modelGrant,e.keyRevision,e.kbRevision,e.kbRetryTask,e.lifecycleOp,e.lifecycleError,e.modelName,e.taskStage,e.taskError,e.migration,s.deploymentNodes,migrationTargets(s,e).length]):'';
+ return e.nodeId?JSON.stringify([e.nodeId,e.workerImage,e.schedule53,e.snapshots53,e.rollout,e.upgrade,e.snapshot,e.upgradeVersions,e.upgradeCheck,e.status,e.modelGrant,e.keyRevision,e.kbRevision,e.kbRetryTask,e.lifecycleOp,e.lifecycleError,e.modelName,e.taskStage,e.taskError,e.migration,s.deploymentNodes,migrationTargets(s,e).length]):'';
 }
 function migrationControls(row,s,e){
  const label=id=>{
@@ -450,7 +526,7 @@ async function editService(s,e){
  render();dialog.showModal();
 }
 function employeeRow(s,e){const plugins=Object.entries(s.pluginCatalog||{}),row=document.createElement('article'),body={id:e.id};row.dataset.id=e.id;row.dataset.state=e.runtimeStatus||e.status;row.dataset.grant=e.modelGrant;node(row,'b',e.name+' · '+e.role);node(row,'small','负责人：'+s.members.find(m=>m.id===e.owner)?.name);node(row,'em',({failed:'部署失败',fault:'运行故障',reconnecting:'通信重连中',unknown:'状态待确认'})[e.runtimeStatus]||statusName[e.runtimeStatus||e.status]);node(row,'small',(e.modelName.startsWith('openai/')?'外部 · ':'Ollama · ')+e.modelName);if(e.dshWorkspace)node(row,'small','负责人私聊 · 外部模型可处理上下文与文件');
-if(['running','paused'].includes(e.status))action(row,'服务对象',()=>editService(s,e));
+if(['running','paused'].includes(e.status)&&(!e.migration||['complete','cancelled'].includes(e.migration.stage))&&(!e.rollout||['done','failed','rolledBack'].includes(e.rollout.stage)))action(row,'服务对象',()=>editService(s,e));
 const extras=(e.plugins||[]).filter(optional);if(extras.length)node(row,'small','可选插件：'+extras.map(id=>s.pluginCatalog[id]||id).join('、'));
 if(e.nodeId){
   row.dataset.nodeSnapshot=nodeSnapshot(s,e);
@@ -471,8 +547,106 @@ if(e.nodeId){
   if(migrationControls(row,s,e))return row;
   if(e.workerImage){
     node(row,'small','部署镜像 '+e.workerImage.slice(7,19));
-    const report=e.upgradeCheck;
-    if(e.upgrade){
+    if(e.schedule53&&e.status!=='retired'){
+      const p=e.schedule53,plan=node(row,'details','');
+      const fmt=stamp=>new Date(stamp*1000).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
+      node(plan,'summary','定时备份 · '+(p.enabled?'下次 '+fmt(p.nextDue)+' 北京时间':'未开启'));
+      if(p.reason)node(plan,'small',(p.enabled?'等待重试：':'计划已停用：')+p.reason);
+      if(p.lastStage)node(plan,'small','上次任务 '+fmt(p.lastUpdate)+' · '+({done:'完成',failed:'失败',blocked:'待核实',rolledBack:'已回退'}[p.lastStage]||'执行中')+' '+(p.lastError||''));
+      const enabled=node(plan,'label','启用计划'),active=node(enabled,'input','');active.type='checkbox';active.checked=p.enabled;
+      const day=node(plan,'select','');day.setAttribute('aria-label','备份周期');
+      ['每天','每周一','每周二','每周三','每周四','每周五','每周六','每周日'].forEach((v,i)=>node(day,'option',v).value=i-1);day.value=p.weekday;
+      const at=node(plan,'input','');at.type='time';at.setAttribute('aria-label','备份时间');at.value=p.at;
+      node(plan,'small','北京时间。备份会短暂停止容器，完成后恢复原状态。错过多次只补一次，关闭计划不打断在途任务。');
+      action(plan,'保存备份计划',async()=>{
+        if(!row.isConnected||s.actor.tenant!==tenantId)throw Error('STALE');
+        if(!at.value)throw Error('请选择备份时间');
+        if(!active.checked||confirm(`为「${e.name}」启用${day.selectedOptions[0].text} ${at.value} 定时备份？备份期间会短暂停机。`))
+          await change('backupSchedule',{...body,revision:p.revision,enabled:active.checked,weekday:Number(day.value),at:at.value});
+      });
+    }
+    if(e.snapshots53?.length){
+      const list=node(row,'details','');node(list,'summary',`备份与快照 · 最近 ${e.snapshots53.length} 条`);
+      node(list,'small','记录来自节点创建回执。只读校验检查文件、密钥和归属，不会停止员工或恢复数据。');
+      for(const item of e.snapshots53){
+        const line=node(list,'div','');
+        const reason={SNAPSHOT_MISSING:'文件不存在',SNAPSHOT_KEY:'密钥不可用',SNAPSHOT_STORAGE:'文件不可读',SNAPSHOT_INVALID:'数据损坏、密钥或归属不匹配'};
+        const result=item.validation==='verified'?'校验通过':item.validation==='pending'?'等待节点校验':item.validation==='failed'?'校验失败：'+(reason[item.error]||item.error):'尚未校验';
+        node(line,'small',`${item.taskId.slice(0,8)} · ${item.taskId===e.rollout?.protection?'恢复前保护备份':item.scheduled?'定时备份':item.source===item.target?'手动备份':'升级快照'} · ${new Date(item.received*1000).toLocaleString()} · ${item.source.slice(7,19)} · ${result}`+(item.checked?' · '+new Date(item.checked*1000).toLocaleString():''));
+        if(item.source===e.workerImage&&item.target===e.workerImage&&item.validation!=='pending'&&e.modelGrant==='granted'&&['running','paused'].includes(e.status)&&(!e.rollout||['done','failed','rolledBack'].includes(e.rollout.stage)))action(line,'恢复预检',async()=>{
+          if(!line.isConnected||tenantId!==s.actor.tenant)throw Error('STALE');
+          if(confirm(`核验「${e.name}」的历史快照 ${item.taskId.slice(0,8)}？通过后会短暂停机，备份当前数据并恢复原状态。不会覆盖数据或切换到历史版本。`))
+            await change('restoreProtect',{...body,snapshot:item.taskId,requestId:crypto.randomUUID().replaceAll('-','')});
+        });
+        if(item.validation!=='pending'&&['running','paused'].includes(e.status))action(line,'只读校验',async()=>{
+          if(!line.isConnected||tenantId!==s.actor.tenant)throw Error('STALE');
+          await change('snapshotVerify',{...body,snapshot:item.taskId,requestId:crypto.randomUUID().replaceAll('-','')});
+        });
+      }
+    }
+    const report=e.upgradeCheck,job=e.rollout;
+    if(job){
+      const phase={verifying:'正在核对原容器',checking:'正在准备并校验镜像',pausing:'等待暂停回执',snapshot:'正在创建并验证快照',switching:'等待换版及健康检查',resuming:'正在恢复运行',done:job.initial==='paused'?'已升级，保持暂停':'已升级，已恢复运行',failed:'升级失败',rolledBack:'已回退原版本',blocked:'操作中断，请核实'};
+      const why={SNAPSHOT_SPACE:'快照磁盘空间不足，请释放节点空间',SNAPSHOT_KEY:'快照密钥不可用',SNAPSHOT_STORAGE:'快照目录不可用',SNAPSHOT_INVALID:'快照校验未通过',RESTORE_FAILED:'原实例恢复结果未确认',SOURCE_UNCONFIRMED:'尚未确认原实例处于暂停状态',AUTH_CHANGED:'授权已变更，未恢复运行',ROLLED_BACK:'新版启动失败'};
+      if(!job.version)Object.assign(phase,{done:job.initial==='paused'?'已备份，保持暂停':'已备份，已恢复运行',failed:'备份失败',rolledBack:'备份失败，已恢复原状态'});
+      if(job.restoreSource&&!job.restoreStage?.switch)Object.assign(phase,{preflight:'正在核验历史快照',done:'保护备份已创建，未切换实例',failed:'预检或备份失败，未切换实例'});
+      node(row,'small',(job.restoreSource?'恢复预检 '+job.restoreSource.slice(0,8):job.version?'一键升级至 '+job.version:job.scheduled?'定时备份':'手动备份')+' · '+(phase[job.stage]||job.stage)+(job.error?' · '+(why[job.error]||job.error):''));
+      if(job.protection){
+        const stage=job.restoreStage;
+        if(stage){
+          node(row,'small',stage.status==='verified'?'历史卷已核验 · 候选未启动 · '+stage.candidate.slice(0,12):stage.status==='failed'?'隔离恢复失败：'+stage.error:'正在创建隔离候选，请勿重复操作');
+          if(stage.status==='pending')return row;
+          if(stage.status==='verified'){
+            const a=stage.audit,reason={SOURCE_CHANGED:'当前卷在保护点后已变化，请重新预检',CANDIDATE_DRIFT:'历史候选与备份不一致',IDENTITY_DRIFT:'员工或 IM 执行身份不同',AUTH_DRIFT:'模型、知识库或配置授权不同',CURSOR_DRIFT:'消息游标不同',LEDGER_DRIFT:'执行账本不同',CONTROL_DRIFT:'运行配置不同',PROTECTION_INVALID:'保护快照不可用'};
+            if(a)node(row,'small',a.status==='verified'?'上次比对一致，尚未接管':a.status==='pending'?'正在比对两份数据卷':'禁止接管：'+(reason[a.error]||a.error));
+            const sw=stage.switch,m=stage.merge;
+            if(sw){
+              node(row,'small',sw.status==='paused'?(sw.container===m?.candidate?'已切换至合并卷 · ':'已核实原实例 · ')+sw.container.slice(0,12):sw.status==='pending'?'切换中，等待节点确认':sw.error==='ROLLED_BACK'?'候选已隔离，原实例已恢复并保持暂停':sw.error==='IM_REVOKED'?'IM 执行身份已失效，未下发切换任务':'切换未完成：'+sw.error);
+              if(sw.error==='SWITCH_UNKNOWN'){
+                node(row,'small','实例归属待确认。核实只读取切换记录和两个容器的状态，不能启动或停止实例。');
+                action(row,'核实接管状态',async()=>{
+                  if(!row.isConnected||tenantId!==s.actor.tenant)throw Error('STALE');
+                  await change('restoreInspect',{...body,requestId:job.request,probeId:crypto.randomUUID().replaceAll('-','')});
+                });return row;
+              }
+              if(sw.status==='pending')return row;
+            }else if(m?.status==='verified'&&e.status==='paused'&&e.modelGrant==='granted')action(row,'切换至合并卷',async()=>{
+              if(!row.isConnected||tenantId!==s.actor.tenant)throw Error('STALE');
+              if(confirm('重新核验身份和数据后，停用原实例并切换至合并卷。原卷保留，切换后仍暂停，需手动恢复运行。'))await change('restoreSwitch',{...body,requestId:job.request});
+            });
+            if(m&&!sw)node(row,'small',m.status==='verified'?'合并卷已核验，未启动 · '+m.candidate.slice(0,12):m.status==='pending'?'正在生成独立合并卷':'合并被拒绝：'+(reason[m.error]||m.error));
+            if(a?.status==='pending'||m?.status==='pending')return row;
+            if(!m&&e.status==='paused'&&e.modelGrant==='granted'&&(a?.status==='verified'||['CURSOR_DRIFT','CONTROL_DRIFT','LEDGER_DRIFT'].includes(a?.error)))action(row,'生成合并卷',async()=>{
+              if(!row.isConnected||tenantId!==s.actor.tenant)throw Error('STALE');
+              if(confirm('从历史备份提取工作区和个人记忆，保留保护点的身份、授权、执行账本和消息进度。生成独立数据卷，不启动或切换。'))await change('restoreMerge',{...body,requestId:job.request});
+            });
+            if(!sw&&e.status==='paused'&&e.modelGrant==='granted')action(row,'接管前比对',async()=>{
+              if(!row.isConnected||tenantId!==s.actor.tenant)throw Error('STALE');
+              await change('restoreAudit',{...body,requestId:job.request,auditId:crypto.randomUUID().replaceAll('-','')});
+            });
+          }
+        }else if(e.status==='paused'&&job.initial==='paused'&&e.modelGrant==='granted'){
+          action(row,'创建隔离恢复卷',async()=>{
+            if(!row.isConnected||tenantId!==s.actor.tenant)throw Error('STALE');
+            if(confirm(`将快照 ${job.restoreSource.slice(0,8)} 恢复到独立数据卷？保留当前卷，候选不会启动。`))await change('restoreStage',{...body,requestId:job.request});
+          });
+        }else node(row,'small','如需隔离恢复，请暂停员工后重新执行恢复预检。');
+      }
+      if(job.stage==='blocked'&&['RESTORE_FAILED','SOURCE_DRIFT','NOT_PAUSED','SNAPSHOT_FAILED','SOURCE_UNCONFIRMED'].includes(job.error)){
+        action(row,'核对原实例',async()=>{
+          if(!row.isConnected||s.actor.tenant!==tenantId)throw Error('STALE');
+          if(confirm('核对原容器身份和暂停状态。只有核对通过且升级前运行的员工才会恢复，不会换版。'))await change('verifySource',{...body,requestId:job.request});
+        });
+      }
+      if(!['done','failed','rolledBack'].includes(job.stage)&&e.upgrade?.stage!=='unknown')return row;
+    }
+    if(['running','paused'].includes(e.status)&&e.modelGrant==='granted'&&e.runtimeStatus!=='offline'&&(!e.migration||['complete','cancelled'].includes(e.migration.stage))&&e.upgrade?.stage!=='unknown'){
+      action(row,'立即备份',async()=>{
+        if(!row.isConnected||s.actor.tenant!==tenantId)throw Error('STALE');
+        if(confirm(`为「${e.name}」创建本机加密备份？备份期间会短暂停止容器，完成后${e.status==='running'?'恢复运行':'保持暂停'}。`))await change('manualBackup',{...body,requestId:crypto.randomUUID().replaceAll('-','')});
+      });
+    }
+    if(e.upgrade&&(!job||e.upgrade.stage==='unknown'||job.stage==='failed')){
       node(row,'small',({pending:'换版中，等待节点回执',upgraded:'换版成功，请确认后恢复员工',failed:'换版失败：'+e.upgrade.error,unknown:'换版状态待核实，请勿重复操作'})[e.upgrade.stage]);
       if(e.upgrade.stage==='unknown'&&e.upgrade.error==='UPGRADE_UNKNOWN'&&e.status==='paused'){
         action(row,'核对并续接原换版',async()=>{
@@ -501,6 +675,12 @@ if(e.nodeId){
     if(e.upgradeVersions?.length&&report?.status!=='pending'&&['running','paused'].includes(e.taskStage)&&e.runtimeStatus!=='unknown'){
       const picker=node(row,'select','');picker.setAttribute('aria-label','目标版本');
       for(const version of e.upgradeVersions)node(picker,'option',version).value=version;
+      if(e.modelGrant==='granted')action(row,'一键升级',async()=>{
+        if(!row.isConnected||s.actor.tenant!==tenantId)throw Error('STALE');
+        const version=picker.value;
+        if(!confirm('将「'+e.name+'」升级到 '+version+'？系统会自动预检、创建加密快照并切换版本。'+(e.status==='running'?'期间短暂停写，成功后自动恢复运行。':'完成后保持暂停。')))return;
+        await change('autoUpgrade',{...body,version,requestId:crypto.randomUUID().replaceAll('-','')});
+      });
       action(row,'升级预检',async()=>{
         if(!row.isConnected||s.actor.tenant!==tenantId)throw Error('STALE');
         const requestId=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
@@ -580,6 +760,7 @@ setInterval(async()=>{
  const stamp=displayRevision;checking=true;
  try{
   const s=await api('state');if(stamp!==displayRevision||busy||s.actor.tenant!==tenantId)return;
+  renderVersions(s);
   const records=new Map(s.employees.map(e=>[e.id,e]));
   for(const row of document.querySelectorAll('#employees article')){
    const e=records.get(row.dataset.id);

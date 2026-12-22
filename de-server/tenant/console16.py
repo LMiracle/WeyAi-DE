@@ -34,6 +34,8 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
     from provision16 import Provision
     control = Provision(data)
     migrations=None
+    schedules=None
+    batches=None
     checks=None
     governance=None
     deployment=None
@@ -44,6 +46,13 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
         if not os.getenv('DE_NODE_TASK_KEY_FILE') or not os.getenv('DE_SERVER_TLS_CERT'):
             raise ValueError('NODE_CONFIG')
         tasks=Tasks(org)
+        def identity_check(packet):
+            from provision16 import post
+            try:return post(os.environ['DE_IM_URL'],'restoreIdentity',packet,timeout=5).get('active') is True
+            except ValueError as exc:
+                if str(exc)=='FORBIDDEN':return False
+                raise ValueError('IM_CHECK_UNAVAILABLE') from None
+        tasks.identity_check=identity_check
         deployment=Placement(control.fleet,tasks,os.environ['DE_NODE_IMAGE'])
         def eligible(n):
             r=n['report']
@@ -76,9 +85,17 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
         control.revoke_node=deployment.revoke
         from governance24 import Governance
         governance=Governance(deployment,control.provider)
-        if os.getenv('DE_WORKER_CATALOG'):
-            from upgrade20 import UpgradeChecks
-            checks=UpgradeChecks(deployment,os.environ['DE_WORKER_CATALOG'])
+        from upgrade20 import UpgradeChecks
+        checks=UpgradeChecks(deployment,os.getenv('DE_WORKER_CATALOG') or '{}')
+        def can_upgrade(t,slot):
+            return t not in bridge.pending() and any(m['id']==slot['owner'] and m['active'] for m in bridge.snapshot(t)['members'])
+        checks.authorized=can_upgrade
+        from batch52 import Batches
+        def available52(t,e):
+            return not ((migrations and migrations.busy(t,e)) or (governance and governance.busy(t,e)))
+        batches=Batches(checks,available52)
+        from schedule53 import Schedules
+        schedules=Schedules(checks,available52)
         from migration23 import Migrations
         migrations=Migrations(deployment,allocate)
     # No live migration entry until the copy/activation phases are available.
@@ -102,6 +119,7 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
             if checks:checks.reconcile()
             if governance:governance.reconcile()
             if migrations:migrations.reconcile()
+            if batches:batches.advance()
     lock = threading.Lock()
     revision = 0
 
@@ -111,7 +129,9 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
         from provision16 import post
         # Never wait for an occupied worker under the console write lock.
         if deployment:
-            with lock:collect_receipts()
+            with lock:
+                collect_receipts()
+                if schedules:schedules.tick()
         for slot in control.fleet.active_grants():
             if slot['profile'].get('nodeId'):continue
             try:
@@ -158,6 +178,7 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
             tenant=org.scoped_operator(token,body)['tenant']
             if set(body) not in ({'tenantId','id'},{'tenantId','id','rules','revision'}) or type(body['id']) is not str:raise ValueError('INVALID_REQUEST')
             employee=body['id'];slot=control.fleet.get(tenant,employee)
+            if 'rules' in body and ((checks and checks.busy(tenant,employee)) or (migrations and migrations.busy(tenant,employee))):raise ValueError('NODE_BUSY')
             if not slot or slot['status'] not in ('running','paused'):raise ValueError('NOT_READY')
             directory=org.dispatch(token,'state',{'tenantId':tenant})
             deps={d['id'] for d in directory['departments'] if d['active']};people={m['id'] for m in directory['members'] if m['active']}
@@ -180,6 +201,9 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
         if checks and op not in ('snapshotUpgrade','checkUpgrade') and isinstance(body.get('id'),str) and op in ('nodeMigrate','replaceKey','archiveEmployee','kbPolicy','retryKnowledge','pause','resume','retire','grantModel','revokeModel','retry'):
             scope=org.scoped_operator(token,body)['tenant']
             if checks.busy(scope,body['id']):raise ValueError('NODE_BUSY')
+            if op=='resume':
+                current=checks.p.state(scope,body['id'])
+                if current and current['operation']=='restoreSwitch':checks.verify_im(scope,body['id'],current,control.fleet.get(scope,body['id']))
         if op in ('nodeMigrate','nodeAbortMigration'):
             if not migration_qa or not migrations:raise ValueError('MIGRATION_DISABLED')
             tenant=org.scoped_operator(token,body)['tenant']
@@ -217,11 +241,53 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
         if op=='setBaseUrl':
             if org.auth(token)['role']!='platform':raise ValueError('FORBIDDEN')
             return control.provider.configure(body)
-        if op in ('checkUpgrade','snapshotUpgrade','applyUpgrade'):
+        if op=='backupSchedule':
+            tenant=org.scoped_operator(token,body)['tenant']
+            if not schedules:raise ValueError('INVALID_REQUEST')
+            return schedules.save(tenant,body)
+        if op=='snapshotVerify':
+            tenant=org.scoped_operator(token,body)['tenant']
+            if not deployment or not tasks or set(body)!={'tenantId','id','snapshot','requestId'} or not all(type(v) is str for v in body.values()):raise ValueError('INVALID_REQUEST')
+            import re as regex53
+            if not regex53.fullmatch('[0-9a-f]{32}',body['requestId']):raise ValueError('INVALID_REQUEST')
+            e=body['id'];place=deployment.state(tenant,e);slot=control.fleet.get(tenant,e)
+            if not place or place['stage'] not in ('running','paused') or place['stage']!=slot['status']:raise ValueError('NODE_BUSY')
+            if (checks and checks.busy(tenant,e)) or (migrations and migrations.busy(tenant,e)):raise ValueError('NODE_BUSY')
+            return tasks.enqueue(tenant,place['node'],e,place['assignment'],slot['profile']['imageId'],op,dict(snapshot=body['snapshot']),'verify53:'+body['requestId'])
+        if op in ('batchUpgrade','batchControl','batchRetry'):
+            tenant=org.scoped_operator(token,body)['tenant']
+            key=body.get('requestId')
+            if not batches or type(key) is not str:raise ValueError('INVALID_REQUEST')
+            if op=='batchUpgrade' and set(body)=={'tenantId','requestId','version','ids'}:
+                batches.create(tenant,key,body['version'],body['ids'])
+            elif op=='batchRetry' and set(body)=={'tenantId','requestId','parent'}:
+                batches.retry(tenant,body['parent'],key)
+            elif op=='batchControl' and set(body)=={'tenantId','requestId','action'}:
+                batches.control(tenant,key,body['action'])
+            else:raise ValueError('INVALID_REQUEST')
+            revision+=1
+            batches.advance()
+            return dict(requestId=key)
+        if op in ('restoreInspect','restoreSwitch','restoreMerge','restoreAudit','restoreStage','restoreProtect','manualBackup','verifySource','autoUpgrade','checkUpgrade','snapshotUpgrade','applyUpgrade'):
             tenant=org.scoped_operator(token,body)['tenant'];e=body.get('id')
             if not checks or type(e) is not str:raise ValueError('INVALID_REQUEST')
             if (migrations and migrations.busy(tenant,e)) or (governance and governance.busy(tenant,e)):raise ValueError('NODE_BUSY')
             revision+=1
+            if op=='verifySource':return checks.verify_source(tenant,body)
+            if op=='restoreInspect':return checks.inspect_switch(tenant,body)
+            if op=='restoreSwitch':return checks.stage_history(tenant,body,switch=True)
+            if op=='restoreMerge':return checks.stage_history(tenant,body,merge=True)
+            if op=='restoreAudit':return checks.audit_history(tenant,body)
+            if op=='restoreStage':return checks.stage_history(tenant,body)
+            if op=='restoreProtect':return checks.protect(tenant,body)
+            if op=='manualBackup':return checks.backup(tenant,body)
+            if op=='autoUpgrade':return checks.start(tenant,body)
+            if not (op=='applyUpgrade' and body.get('recover') is True):
+                place=checks.p.state(tenant,e)
+                if not place:raise ValueError('NOT_FOUND')
+                with control.fleet.transaction() as db:
+                    if checks.node_busy(db,place['node']):raise ValueError('NODE_BUSY')
+            if checks.active(tenant,e) and not (op=='applyUpgrade' and body.get('recover') is True):raise ValueError('NODE_BUSY')
             if op=='applyUpgrade':
                 if body.get('recover') is True and set(body)=={'id','tenantId','snapshot','recover'} and type(body['snapshot']) is str:
                     return checks.recover(tenant,e,body['snapshot'])
@@ -280,6 +346,10 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
                 result['clientProfiles']=bool(os.getenv('DE_PROFILE_SIGNER') and os.getenv('DE_PROFILE_ORIGINS'))
                 return dict(result, actor=actor)
             if deployment:
+                if checks and checks.catalog:result['versionCatalog']=checks.catalog
+                if batches:
+                    result['batch52']=batches.latest(tenant)
+                    result['batchHistory']=batches.history(tenant)
                 inventory=nodes.available(tenant)
                 result['dynamicOnly']=not control.fleet.slots
                 result['assignedNodes']=len(inventory)
@@ -294,7 +364,9 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
                     status=next((n['status'] for n in inventory if n['nodeId']==employee['nodeId']),'offline') if deployment else 'offline'
                     employee['runtimeStatus']='unknown' if status!='online' else (place['stage'] if place else 'pending')
                     if governance:employee.update(governance.public(tenant,employee['id']))
+                    if tasks and place:employee['snapshots53']=tasks.snapshot_history(tenant,employee['id'])
                     if checks and place:employee.update(checks.public(tenant,employee['id'],place))
+                    if schedules and place:schedules.annotate(tenant,employee)
                     if place:employee.update(taskId=place['task'],taskError=place['error'],taskStage=place['stage'])
                 elif employee['status']=='running':
                     employee['runtimeStatus']=observed.get((tenant,employee['id']),'unknown')
@@ -348,8 +420,8 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
             self.reply(404, dict(error='NOT_FOUND'))
 
         def do_POST(self):
-            node=self.path in ('/node/register','/node/recover','/node/report','/node/poll','/node/receipt','/node/chunk')
-            if (node or self.path.startswith('/api/server') or self.path.startswith('/api/nodeInstall') or self.path in ('/api/nodeAccess','/api/applyUpgrade','/api/snapshotUpgrade','/api/checkUpgrade','/api/retryKnowledge','/api/kbPolicy','/api/replaceKey','/api/archiveEmployee','/api/nodeMigrate','/api/nodeAbortMigration','/api/nodeInvite','/api/nodeRevoke','/api/nodeList','/api/nodeProbe','/api/clientProfile')) and not isinstance(self.connection,ssl.SSLSocket):
+            node=self.path in ('/node/register','/node/recover','/node/report','/node/poll','/node/receipt','/node/chunk','/node/image')
+            if (node or self.path.startswith('/api/server') or self.path.startswith('/api/nodeInstall') or self.path in ('/api/restoreInspect','/api/restoreSwitch','/api/restoreMerge','/api/restoreAudit','/api/restoreStage','/api/restoreProtect','/api/backupSchedule','/api/manualBackup','/api/snapshotVerify','/api/batchRetry','/api/batchUpgrade','/api/batchControl','/api/verifySource','/api/autoUpgrade','/api/nodeAccess','/api/applyUpgrade','/api/snapshotUpgrade','/api/checkUpgrade','/api/retryKnowledge','/api/kbPolicy','/api/replaceKey','/api/archiveEmployee','/api/nodeMigrate','/api/nodeAbortMigration','/api/nodeInvite','/api/nodeRevoke','/api/nodeList','/api/nodeProbe','/api/clientProfile')) and not isinstance(self.connection,ssl.SSLSocket):
                 return self.reply(403,dict(error='NODE_TLS_REQUIRED'))
             if not node and not re.fullmatch('/api/[A-Za-z]+', self.path):
                 return self.reply(404, dict(error='NOT_FOUND'))
@@ -370,7 +442,7 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
                 if node:
                     signatures=self.headers.get_all('X-Node-Signature',[])
                     if len(signatures)>1:raise ValueError('INVALID_REQUEST')
-                    handler=tasks if self.path in ('/node/poll','/node/receipt','/node/chunk') else nodes
+                    handler=tasks if self.path in ('/node/poll','/node/receipt','/node/chunk','/node/image') else nodes
                     if handler is None:return self.reply(404,dict(error='NOT_FOUND'))
                     result=handler.receive(self.path,body,raw,signatures[0] if signatures else None)
                     if self.path=='/node/receipt':

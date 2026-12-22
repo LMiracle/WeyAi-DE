@@ -22,7 +22,7 @@ class Placement:
             r=db.execute('SELECT * FROM placements20 WHERE tenant=? AND employee=?',(tenant,employee)).fetchone()
             return dict(r) if r else None
 
-    def submit(self,slot,op,boot):
+    def submit(self,slot,op,boot,*,request_id=None,preserve=False):
         tenant,employee=slot['tenant'],slot['id'];profile=slot['profile'];node=profile['nodeId']
         if op=='activate' and profile['imageId']!=self.image:raise ValueError('NODE_IMAGE_DRIFT')
         with self.fleet.transaction() as db:
@@ -37,9 +37,9 @@ class Placement:
                 assignment=previous['assignment']
             else:raise ValueError('NO_ASSIGNMENT')
             if not previous:request=profile['requestId']
-            else:request=secrets.token_hex(16)
+            else:request=request_id or secrets.token_hex(16)
             # enqueue is idempotent. Only the task store holds a sealed copy of the boot packet.
-            wire='resumeUpgrade' if op=='resume' and previous and previous['operation']=='upgradeApply' else op
+            wire='resumeUpgrade' if op=='resume' and previous and (preserve or previous['operation'] in ('upgradeApply','restoreSwitch')) else op
             job=self.tasks.enqueue(tenant,node,employee,assignment,profile['imageId'],wire,boot,request)
             db.execute('''INSERT INTO placements20(tenant,employee,node,assignment,task,operation,stage)
               VALUES(?,?,?,?,?,?,'pending') ON CONFLICT(employee) DO UPDATE SET task=excluded.task,

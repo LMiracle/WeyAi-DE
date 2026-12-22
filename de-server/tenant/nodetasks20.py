@@ -85,7 +85,10 @@ def _execution_node(db,tenant,node):
             (node,tenant)).fetchone(),'FORBIDDEN')
     return _node(db,record['tenant'],node)
 
+from typing import Callable, Optional
+
 class Tasks:
+    identity_check: Optional[Callable[[dict],bool]]=None
     def __init__(self, org):
         self.org = org
         with org._tx(True) as db:
@@ -100,6 +103,12 @@ class Tasks:
                 status TEXT NOT NULL DEFAULT 'pending', container TEXT NOT NULL DEFAULT '',
                 error TEXT NOT NULL DEFAULT '', UNIQUE(tenant,request_id),
                 FOREIGN KEY(tenant,employee) REFERENCES node_assignments20(tenant,employee))''')
+            db.execute("""CREATE TABLE IF NOT EXISTS snapshot_receipts53(
+                task TEXT PRIMARY KEY REFERENCES nodetasks20(id),tenant TEXT NOT NULL,employee TEXT NOT NULL,
+                source TEXT NOT NULL,target TEXT NOT NULL,received INTEGER NOT NULL)""")
+            db.execute('CREATE TABLE IF NOT EXISTS snapshot_checks53(task TEXT PRIMARY KEY REFERENCES nodetasks20(id),snapshot TEXT REFERENCES snapshot_receipts53(task),checked INTEGER)')
+            db.execute('CREATE INDEX IF NOT EXISTS checks_by_snapshot53 ON snapshot_checks53(snapshot)')
+            db.execute('CREATE INDEX IF NOT EXISTS snapshots_by_employee53 ON snapshot_receipts53(tenant,employee,received)')
             db.execute("""CREATE INDEX IF NOT EXISTS pending20 ON nodetasks20(tenant,node)
                           WHERE status='pending'""")
 
@@ -245,13 +254,28 @@ class Tasks:
         check(type(request_id) is str and 0 < len(request_id) <= 256 and request_id.isprintable()
               and request_id.strip() == request_id)
         check(type(image) is str and re.fullmatch('sha256:[0-9a-f]{64}', image))
-        check(op in ('activate', 'pause', 'resume', 'resumeUpgrade', 'state', 'freeze','replaceKey','kbPolicy','upgradeCheck','upgradeSnapshot','upgradeApply') and type(boot) is dict and (op in ('activate','freeze','replaceKey','kbPolicy','upgradeCheck','upgradeSnapshot','upgradeApply') or not boot))
-        if op in ('upgradeCheck','upgradeSnapshot'):
+        check(op in ('activate', 'pause', 'resume', 'resumeUpgrade', 'state', 'freeze','replaceKey','kbPolicy','upgradeCheck','upgradeSnapshot','upgradeApply','snapshotVerify','manualBackup','restoreStage','restoreAudit','restoreMerge','restoreSwitch','restoreInspect') and type(boot) is dict and (op in ('activate','freeze','replaceKey','kbPolicy','upgradeCheck','upgradeSnapshot','upgradeApply','snapshotVerify','manualBackup','restoreStage','restoreAudit','restoreMerge','restoreSwitch','restoreInspect') or not boot))
+        if op in ('upgradeCheck','upgradeSnapshot','manualBackup'):
             check(set(boot)=={'containerId','target'} and all(type(v) is str for v in boot.values()) and
-                  re.fullmatch('[a-f0-9]{64}',boot['containerId']) and re.fullmatch('sha256:[a-f0-9]{64}',boot['target']) and boot['target']!=image)
+                  re.fullmatch('[a-f0-9]{64}',boot['containerId']) and re.fullmatch('sha256:[a-f0-9]{64}',boot['target']) and (boot['target']==image)==(op=='manualBackup'))
         if op=='upgradeApply':
             check(set(boot)=={'containerId','target','snapshot'} and all(type(v) is str for v in boot.values()) and
                   re.fullmatch('[a-f0-9]{32}',boot['snapshot']) and request_id=='apply:'+boot['snapshot'])
+        if op in ('restoreStage','restoreAudit','restoreMerge','restoreSwitch'):
+            required={'snapshot','protection','original'}
+            if op in ('restoreAudit','restoreMerge','restoreSwitch'):
+                required.update(('stage','computer','owner','keyRevision','kbRevision'))
+                check(set(boot)==required and all(type(boot[k]) is int and boot[k]>=0 for k in ('keyRevision','kbRevision')))
+                if op=='restoreSwitch':check(request_id=='switch:'+boot['protection'])
+                elif op=='restoreMerge':check(request_id=='merge:'+boot['protection'])
+                else:check(re.fullmatch('audit:[0-9a-f]{32}:[0-9a-f]{32}',request_id) and request_id.split(':')[1]==boot['protection'])
+            check(set(boot)==required and all(type(boot[k]) is str and boot[k] for k in required-{'keyRevision','kbRevision'}))
+            check(all(re.fullmatch('[a-f0-9]{32}',boot[k]) for k in ('snapshot','protection')) and re.fullmatch('[a-f0-9]{64}',boot['original']))
+            check((op in ('restoreAudit','restoreMerge','restoreSwitch') or request_id=='stage:'+boot['protection']) and boot['snapshot']!=boot['protection'])
+        if op=='restoreInspect':
+            check(set(boot)=={'protection'} and type(boot['protection']) is str and re.fullmatch('inspect:[a-f0-9]{32}:[a-f0-9]{32}',request_id) and request_id.split(':')[1]==boot['protection'])
+        if op=='snapshotVerify':
+            check(set(boot)=={'snapshot'} and type(boot['snapshot']) is str and re.fullmatch('[a-f0-9]{32}',boot['snapshot']))
         if op=='freeze':
             check(set(boot)=={'containerId','migrationId'} and all(type(v) is str for v in boot.values())
                   and re.fullmatch('[0-9a-f]{64}',boot['containerId']) and re.fullmatch('[0-9a-f]{32}',boot['migrationId'])
@@ -279,6 +303,45 @@ class Tasks:
             else:
                 check(op == 'activate', 'NOT_FOUND')
                 db.execute('INSERT INTO node_assignments20 VALUES(?,?,?,?,?)', identity[:5])
+            if op=='manualBackup':check(json.loads(registration['report'] or '{}').get('manualBackup') is True,'NODE_UPGRADE_REQUIRED')
+            if op in ('restoreStage','restoreAudit','restoreMerge','restoreSwitch'):
+                check(json.loads(registration['report'] or '{}').get(op) is True,'NODE_UPGRADE_REQUIRED')
+                def recorded(sid):
+                    return db.execute("""SELECT s.rowid AS seq,s.target,q.container,q.op FROM snapshot_receipts53 s
+                        JOIN nodetasks20 q ON q.id=s.task WHERE s.task=? AND s.tenant=? AND s.employee=? AND s.source=?
+                        AND q.node=? AND q.assignment=? AND q.status='snapshotted'""",(sid,tenant,employee,image,node,assignment)).fetchone()
+                old_snap=recorded(boot['snapshot']);guard=recorded(boot['protection'])
+                check(old_snap and old_snap['target']==image and guard and old_snap['seq']<guard['seq'] and guard['op']=='manualBackup' and guard['target']==image and guard['container']==boot['original'],'STALE')
+                packet=dict(boot,target=old_snap['target'],containerId=old_snap['container'])
+                if op in ('restoreAudit','restoreMerge','restoreSwitch'):
+                    candidate=db.execute("""SELECT container FROM nodetasks20 WHERE id=? AND tenant=? AND node=? AND employee=?
+                        AND assignment=? AND image=? AND op='restoreStage' AND request_id=? AND status='verified'""",
+                        (boot['stage'],tenant,node,employee,assignment,image,'stage:'+boot['protection'])).fetchone()
+                    check(candidate,'STALE');packet['candidate']=candidate['container']
+                    if op=='restoreSwitch':
+                        merged=db.execute("""SELECT id,container FROM nodetasks20 WHERE tenant=? AND employee=? AND node=? AND assignment=? AND image=? AND op='restoreMerge' AND status='verified' AND request_id=?""",(tenant,employee,node,assignment,image,'merge:'+boot['protection'])).fetchone()
+                        check(merged,'STALE');packet.update(merged=merged['container'],generation=merged['id'])
+                payload=_json(packet)
+            if op=='restoreInspect':
+                check(json.loads(registration['report'] or '{}').get(op) is True,'NODE_UPGRADE_REQUIRED')
+                guard=boot['protection']
+                def prior_task(operation,request):
+                    return db.execute("""SELECT id,container,status,error FROM nodetasks20 WHERE tenant=? AND node=? AND employee=? AND assignment=? AND image=? AND op=? AND request_id=?""",(tenant,node,employee,assignment,image,operation,request)).fetchone()
+                source=db.execute("SELECT container FROM nodetasks20 WHERE id=? AND tenant=? AND node=? AND employee=? AND assignment=? AND image=? AND op='manualBackup' AND status='snapshotted'",(guard,tenant,node,employee,assignment,image)).fetchone()
+                sw=prior_task('restoreSwitch','switch:'+guard);merge=prior_task('restoreMerge','merge:'+guard)
+                check(source and sw and sw['status']=='failed' and sw['error']=='SWITCH_UNKNOWN' and merge and merge['status']=='verified','STALE')
+                last=db.execute("SELECT status FROM nodetasks20 WHERE tenant=? AND employee=? AND op='restoreInspect' AND request_id LIKE ? ORDER BY rowid DESC LIMIT 1",(tenant,employee,'inspect:'+guard+':%')).fetchone()
+                check(not last or last['status']=='failed','NODE_BUSY')
+                payload=_json(dict(switchId=sw['id'],original=source['container'],generation=merge['id'],merged=merge['container']))
+            if op=='snapshotVerify':
+                check(json.loads(registration['report'] or '{}').get('snapshotVerify') is True,'NODE_UPGRADE_REQUIRED')
+                record=db.execute("""SELECT s.source,s.target,q.container FROM snapshot_receipts53 s JOIN nodetasks20 q ON s.task=q.id
+                    WHERE s.task=? AND s.tenant=? AND s.employee=? AND q.node=? AND q.assignment=? AND q.status='snapshotted'""",
+                    (boot['snapshot'],tenant,employee,node,assignment)).fetchone()
+                check(record,'NOT_FOUND')
+                check(not db.execute("""SELECT 1 FROM snapshot_checks53 c JOIN nodetasks20 q ON c.task=q.id
+                    WHERE c.snapshot=? AND q.status='pending'""",(boot['snapshot'],)).fetchone(),'NODE_BUSY')
+                payload=_json(dict(snapshot=boot['snapshot'],source=record['source'],target=record['target'],containerId=record['container']))
             if op in ('upgradeApply','upgradeSnapshot'):
                 if op=='upgradeApply':
                     prior=db.execute("""SELECT * FROM nodetasks20 WHERE id=? AND tenant=? AND employee=? AND node=? AND assignment=? AND image=?
@@ -288,9 +351,10 @@ class Tasks:
                     expected=hmac.digest(key,b'node-task-v1\0'+_json(last)+_json(dict(containerId=boot['containerId'],target=boot['target'])),'sha256')
                     check(hmac.compare_digest(expected,prior['fingerprint']),'STALE')
             tid = secrets.token_hex(16)
-            sealed = _crypt('seal', key, (tid, *identity), payload) if op in ('activate','freeze','replaceKey','kbPolicy','upgradeCheck','upgradeSnapshot','upgradeApply') else None
+            sealed = _crypt('seal', key, (tid, *identity), payload) if op in ('activate','freeze','replaceKey','kbPolicy','upgradeCheck','upgradeSnapshot','upgradeApply','snapshotVerify','manualBackup','restoreStage','restoreAudit','restoreMerge','restoreSwitch','restoreInspect') else None
             db.execute('''INSERT INTO nodetasks20(id,tenant,node,employee,assignment,image,op,request_id,fingerprint,sealed)
                           VALUES(?,?,?,?,?,?,?,?,?,?)''', (tid, *identity, fingerprint, sealed))
+            if op=='snapshotVerify':db.execute('INSERT INTO snapshot_checks53 VALUES(?,?,NULL)',(tid,boot['snapshot']))
             return dict(taskId=tid, status='pending')
 
     def recover_upgrade(self,tenant,employee,task,snapshot,original,target):
@@ -313,6 +377,54 @@ class Tasks:
             db.execute('INSERT INTO upgrade_recovery42 VALUES(?,?,?)',(task,nodes20.now(),row['error']))
             db.execute("UPDATE nodetasks20 SET status='pending',sealed=?,error='',delivered=0 WHERE id=?",(sealed,task))
 
+    def backup_capable(self,tenant,node):
+        with self.org._tx() as db:
+            current=_execution_node(db,tenant,node)
+            check(current['seen'] and 0<=nodes20.now()-current['seen']<nodes20.OFFLINE_AFTER,'NODE_OFFLINE')
+            report=db.execute('SELECT report FROM nodes20 WHERE id=?',(node,)).fetchone()
+            return json.loads(report['report'] or '{}').get('manualBackup') is True
+
+    def staged_history(self,t,e,guard):
+        with self.org._tx() as db:
+            row=db.execute("""SELECT id AS taskId,status,error,container AS candidate FROM nodetasks20
+                WHERE tenant=? AND employee=? AND request_id=? AND op='restoreStage'""",(t,e,'stage:'+guard)).fetchone()
+            if not row:return None
+            audit=db.execute("""SELECT id AS taskId,status,error FROM nodetasks20 WHERE tenant=? AND employee=?
+                AND op='restoreAudit' AND request_id LIKE ? ORDER BY rowid DESC LIMIT 1""",(t,e,'audit:'+guard+':%')).fetchone()
+            merge=db.execute("""SELECT id AS taskId,status,error,container AS candidate FROM nodetasks20 WHERE tenant=? AND employee=?
+                AND op='restoreMerge' AND request_id=?""",(t,e,'merge:'+guard)).fetchone()
+            switch=db.execute("""SELECT id AS taskId,status,error,container FROM nodetasks20 WHERE tenant=? AND employee=? AND op='restoreSwitch' AND request_id=?""",(t,e,'switch:'+guard)).fetchone()
+            if switch and switch['error']=='SWITCH_UNKNOWN':
+                probe=db.execute("""SELECT id AS taskId,status,error,container FROM nodetasks20 WHERE tenant=? AND employee=? AND op='restoreInspect' AND request_id LIKE ? ORDER BY rowid DESC LIMIT 1""",(t,e,'inspect:'+guard+':%')).fetchone()
+                if probe:switch=probe
+            return dict(dict(row),switch=dict(switch) if switch else None,audit=dict(audit) if audit else None,merge=dict(merge) if merge else None)
+
+    def restore_source(self,tenant,employee,node,assignment,image,source):
+        # Preflight only for the same image and assignment. Never trust client-supplied pins.
+        with self.org._tx() as db:
+            _execution_node(db,tenant,node)
+            row=db.execute("""SELECT s.source FROM snapshot_receipts53 s JOIN nodetasks20 q ON q.id=s.task
+                WHERE s.tenant=? AND s.employee=? AND q.node=? AND q.assignment=? AND q.status='snapshotted'
+                AND s.task=?""",(tenant,employee,node,assignment,source)).fetchone()
+            check(row,'NOT_FOUND');check(row['source']==image,'VERSION_CONFLICT')
+
+    def snapshot_history(self,tenant,employee):
+        # A signed creation receipt is not proof that the file still exists or can be restored.
+        with self.org._tx() as db:
+            rows=db.execute("""SELECT s.task AS taskId,s.source,s.target,s.received,
+                q.status AS validation,q.error AS error,c.checked FROM snapshot_receipts53 s
+                LEFT JOIN snapshot_checks53 c ON c.rowid=(SELECT max(x.rowid) FROM snapshot_checks53 x WHERE x.snapshot=s.task)
+                LEFT JOIN nodetasks20 q ON q.id=c.task
+                JOIN tenants t ON t.org=s.tenant AND t.enabled=1 WHERE s.tenant=? AND s.employee=?
+                ORDER BY s.received DESC,s.rowid DESC LIMIT 20""",(tenant,employee)).fetchall()
+        return [dict(row) for row in rows]
+
+    def upgrade_pending(self,node):
+        # Manual preflight and snapshots run outside rollouts51. Never expose the other tenant.
+        with self.org._tx() as db:
+            return db.execute("""SELECT 1 FROM nodetasks20 WHERE node=? AND status='pending'
+                AND op IN ('upgradeCheck','upgradeSnapshot','upgradeApply','snapshotVerify','manualBackup','restoreStage','restoreAudit','restoreMerge','restoreSwitch','restoreInspect') LIMIT 1""",(node,)).fetchone() is not None
+
     def get(self, tenant, task_id):
         check(type(tenant) is str and type(task_id) is str)
         with self.org._tx() as db:
@@ -323,11 +435,34 @@ class Tasks:
             check(row, 'NOT_FOUND')
             return dict(row)
 
+    @staticmethod
+    def _image(db,node,body):
+        from pathlib import Path
+        import stat
+        index=body['index'];check(type(index) is int and 0<=index<1024)
+        row=db.execute("""SELECT * FROM nodetasks20 WHERE id=? AND node=? AND delivered=1
+            AND status='pending' AND op='upgradeCheck'""",(body['taskId'],node)).fetchone()
+        check(row,'FORBIDDEN');_execution_node(db,row['tenant'],node)
+        identity=tuple(row[k] for k in ('id','tenant','node','employee','assignment','image','op','request_id'))
+        target=json.loads(_crypt('open',_key(),identity,row['sealed']))['target']
+        check(target in json.loads(os.getenv('DE_WORKER_CATALOG','{}')).values(),'VERSION_DENIED')
+        root=Path(os.getenv('DE_IMAGE_STORE',''));check(root.is_absolute(),'TARGET_MISSING')
+        block=4<<20
+        try:
+            record=json.loads((root/'index.json').read_bytes())[target]
+            digest,size=record['sha256'],record['size']
+            check(type(digest) is str and re.fullmatch('[0-9a-f]{64}',digest) and type(size) is int and 0<size<=4<<30 and index*block<size,'IMAGE_MANIFEST')
+            with os.fdopen(os.open(root/(digest+'.tar.gz'),os.O_RDONLY|getattr(os,'O_NOFOLLOW',0)|getattr(os,'O_NONBLOCK',0)),'rb') as f:
+                info=os.fstat(f.fileno());check(stat.S_ISREG(info.st_mode) and info.st_size==size,'IMAGE_SIZE')
+                f.seek(index*block);data=f.read(block);check(len(data)==min(size-index*block,block),'IMAGE_SIZE')
+        except (OSError,KeyError,TypeError,json.JSONDecodeError):raise ValueError('TARGET_MISSING') from None
+        return dict(taskId=row['id'],target=target,index=index,size=size,sha256=digest,data=base64.b64encode(data).decode('ascii'))
+
     def receive(self, path, body, raw, signature):
-        check(path in ('/node/poll', '/node/receipt','/node/chunk') and type(body) is dict and type(raw) is bytes)
+        check(path in ('/node/poll', '/node/receipt','/node/chunk','/node/image') and type(body) is dict and type(raw) is bytes)
         poll = path == '/node/poll'
         chunk=path=='/node/chunk'
-        check(set(body)==(_POLL|{'index','last','data','taskId'} if chunk else _POLL if poll else _RECEIPT))
+        check(set(body)==(_POLL|{'index','taskId'} if path=='/node/image' else _POLL|{'index','last','data','taskId'} if chunk else _POLL if poll else _RECEIPT))
         check(all(type(body[k]) is str for k in body.keys()-{'seq','index','last'}))
         tenant, node, seq = body['tenantId'], body['nodeId'], body['seq']
         check(type(seq) is int and 0 < seq <= nodes20.MAX_INT)
@@ -335,12 +470,26 @@ class Tasks:
         with self.org._tx() as db:
             key = _node(db, tenant, node)['public_key']
         nodes20.verify(key, signature, raw)
+        checked=None
+        if poll:
+            # No remote calls under SQLite's write lock. Once delivered, replay must
+            # reconcile the original handoff rather than pretending it never ran.
+            with self.org._tx() as db:
+                job=self._head(db,tenant,node)
+            if job and job['op']=='restoreSwitch' and not job['delivered']:
+                if self.identity_check is None:raise ValueError('IM_CHECK_UNAVAILABLE')
+                identity=tuple(job[k] for k in ('id','tenant','node','employee','assignment','image','op','request_id'))
+                grant=json.loads(_crypt('open',_key(),identity,job['sealed']))
+                active=self.identity_check(dict(tenant=job['tenant'],employee=job['employee'],assignment=job['assignment'],
+                                                computer=grant['computer'],owner=grant['owner']))
+                checked=(job['id'],active)
         # Recheck the verified key and authority under the same write lock as the
         # report sequence and delivery/receipt. A rejection rolls back both.
         with self.org._tx(True) as db:
             check(_node(db, tenant, node)['public_key'] == key, 'FORBIDDEN')
             check(db.execute('UPDATE nodes20 SET seq=? WHERE tenant=? AND id=? AND seq<?',
                              (seq, tenant, node, seq)).rowcount, 'STALE_REPORT')
+            if path=='/node/image':return self._image(db,node,body)
             if chunk:
                 reply=self._chunk(db,tenant,node,body)
                 db.execute("""INSERT INTO copy_progress23(task,highest,advanced) VALUES(?,?,?)
@@ -348,7 +497,7 @@ class Tasks:
                     WHERE excluded.highest>copy_progress23.highest""",(body['taskId'],body['index'],nodes20.now()))
                 return reply
             if poll:
-                return dict(ok=True, nodeId=node, task=self._poll(db, tenant, node))
+                return dict(ok=True, nodeId=node, task=self._poll(db, tenant, node, checked))
             target=db.execute('SELECT tenant FROM nodetasks20 WHERE id=? AND node=?',(body['taskId'],node)).fetchone()
             check(target,'NOT_FOUND')
             _execution_node(db,target['tenant'],node)
@@ -356,13 +505,23 @@ class Tasks:
             return dict(ok=True, nodeId=node, taskId=body['taskId'])
 
     @staticmethod
-    def _poll(db, tenant, node):
-        row = db.execute("""SELECT q.* FROM nodetasks20 q JOIN tenants t ON q.tenant=t.org AND t.enabled=1
+    def _head(db, tenant, node):
+        return db.execute("""SELECT q.* FROM nodetasks20 q JOIN tenants t ON q.tenant=t.org AND t.enabled=1
                             WHERE q.node=? AND q.status='pending' AND ((q.tenant=? AND EXISTS(SELECT 1 FROM node_default42 d WHERE d.node=q.node AND d.tenant=q.tenant AND d.enabled=1)) OR EXISTS(
                             SELECT 1 FROM node_access42 g JOIN nodes20 n ON n.id=g.node
                             WHERE g.node=q.node AND g.tenant=q.tenant AND EXISTS(
                             SELECT 1 FROM json_each(n.report,'$.preparedTenants') WHERE value=q.tenant)))
                             ORDER BY q.rowid LIMIT 1""", (node, tenant)).fetchone()
+
+    @staticmethod
+    def _poll(db, tenant, node, checked=None):
+        row=Tasks._head(db,tenant,node)
+        if row and row['op']=='restoreSwitch' and not row['delivered']:
+            # Never release a newly selected job on another task's authorization.
+            if not checked or checked[0]!=row['id']:return None
+            if checked[1] is not True:
+                db.execute("UPDATE nodetasks20 SET status='failed',error='IM_REVOKED',sealed=NULL WHERE id=? AND delivered=0",(row['id'],))
+                return None
         if not row:
             return None
         shared=row['tenant']!=tenant
@@ -370,7 +529,7 @@ class Tasks:
         _execution_node(db,tenant,node)
         task = dict(taskId=row['id'], employeeId=row['employee'], assignmentId=row['assignment'],
                     imageId=row['image'], op=row['op'])
-        if row['op'] in ('activate','freeze','export','import','takeover','restore','isolate','replaceKey','kbPolicy','upgradeCheck','upgradeSnapshot','upgradeApply'):
+        if row['op'] in ('activate','freeze','export','import','takeover','restore','isolate','replaceKey','kbPolicy','upgradeCheck','upgradeSnapshot','upgradeApply','snapshotVerify','manualBackup','restoreStage','restoreAudit','restoreMerge','restoreSwitch','restoreInspect'):
             identity = (row['id'], tenant, node, row['employee'], row['assignment'], row['image'],
                         row['op'], row['request_id'])
             check(type(row['sealed']) is bytes, 'STORAGE_ERROR')
@@ -399,10 +558,41 @@ class Tasks:
             if status=='upgraded':
                 check(db.execute('UPDATE node_assignments20 SET image=? WHERE tenant=? AND node=? AND employee=? AND assignment=? AND image=?',
                       (packet['target'],tenant,node,body['employeeId'],body['assignmentId'],row['image'])).rowcount==1,'STATE_MISMATCH')
-        elif row['op'] in ('upgradeCheck','upgradeSnapshot'):
+        elif row['op']=='restoreInspect':
             identity=(body['taskId'],tenant,node,body['employeeId'],body['assignmentId'],row['image'],row['op'],row['request_id'])
-            expected=json.loads(_crypt('open',_key(),identity,row['sealed']))['containerId']
+            grant=json.loads(_crypt('open',_key(),identity,row['sealed']))
+            check((status=='paused' and cid in (grant['merged'],grant['original']) and not code) or
+                  (status=='failed' and not cid and code=='SWITCH_UNKNOWN'),'STATE_MISMATCH')
+        elif row['op']=='restoreSwitch':
+            identity=(body['taskId'],tenant,node,body['employeeId'],body['assignmentId'],row['image'],row['op'],row['request_id'])
+            grant=json.loads(_crypt('open',_key(),identity,row['sealed']))
+            check((status=='paused' and cid==grant['merged'] and not code) or (status=='failed' and not cid and code),'STATE_MISMATCH')
+        elif row['op']=='restoreMerge':
+            identity=(body['taskId'],tenant,node,body['employeeId'],body['assignmentId'],row['image'],row['op'],row['request_id'])
+            grant=json.loads(_crypt('open',_key(),identity,row['sealed']))
+            check((status=='verified' and cid and cid not in (grant['candidate'],grant['original'],grant['containerId']) and not code) or (status=='failed' and not cid and code),'STATE_MISMATCH')
+        elif row['op']=='restoreAudit':
+            identity=(body['taskId'],tenant,node,body['employeeId'],body['assignmentId'],row['image'],row['op'],row['request_id'])
+            grant=json.loads(_crypt('open',_key(),identity,row['sealed']))
+            check((status=='verified' and cid==grant['candidate'] and not code) or (status=='failed' and not cid and code),'STATE_MISMATCH')
+        elif row['op']=='restoreStage':
+            identity=(body['taskId'],tenant,node,body['employeeId'],body['assignmentId'],row['image'],row['op'],row['request_id'])
+            grant=json.loads(_crypt('open',_key(),identity,row['sealed']))
+            check((status=='verified' and cid and cid not in (grant['original'],grant['containerId']) and not code) or
+                  (status=='failed' and not cid and code),'STATE_MISMATCH')
+        elif row['op']=='snapshotVerify':
+            identity=(body['taskId'],tenant,node,body['employeeId'],body['assignmentId'],row['image'],row['op'],row['request_id'])
+            original=json.loads(_crypt('open',_key(),identity,row['sealed']))['containerId']
+            check(cid==original and ((status=='verified' and not code) or (status=='failed' and code)),'STATE_MISMATCH')
+            check(db.execute('UPDATE snapshot_checks53 SET checked=? WHERE task=?',(nodes20.now(),body['taskId'])).rowcount==1,'NOT_FOUND')
+        elif row['op'] in ('upgradeCheck','upgradeSnapshot','manualBackup'):
+            identity=(body['taskId'],tenant,node,body['employeeId'],body['assignmentId'],row['image'],row['op'],row['request_id'])
+            packet=json.loads(_crypt('open',_key(),identity,row['sealed']))
+            expected=packet['containerId']
             check((status==('ready' if row['op']=='upgradeCheck' else 'snapshotted') and not code and cid==expected) or (status=='failed' and code and cid in ('',expected)),'STATE_MISMATCH')
+            if status=='snapshotted':
+                db.execute('INSERT INTO snapshot_receipts53 VALUES(?,?,?,?,?,?)',
+                           (body['taskId'],tenant,body['employeeId'],row['image'],packet['target'],nodes20.now()))
         elif row['op']=='isolate':
             check((status=='isolated' and not code) or (status=='failed' and code),'STATE_MISMATCH')
         elif row['op']=='takeover':

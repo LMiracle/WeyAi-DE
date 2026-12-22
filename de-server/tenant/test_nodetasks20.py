@@ -140,6 +140,100 @@ class Queue(unittest.TestCase):
         own=self.enqueue()['taskId'];work=self.send(6)['task'];self.assertEqual(work['taskId'],own);self.assertNotIn('tenantId',work)
         self.ack(7,own);self.assertIsNone(self.send(8)['task'])
 
+    def test_stage_history_requires_protection(self):
+        self.switch_fixture(False)
+
+    def test_switch_uncertain_recheck(self):
+        self.switch_fixture(True)
+
+    def switch_fixture(self,uncertain):
+        tid=self.enqueue()['taskId'];self.send(2);self.ack(3,tid)
+        self.send(4,'/node/report',report=dict(self.report,manualBackup=True,restoreStage=True))
+        def backup(seq):
+            task=self.enqueue(op='manualBackup',boot=dict(containerId='f'*64,target=IMAGE),request_id='manual-'+str(seq))['taskId']
+            self.send(seq);self.ack(seq+1,task,status='snapshotted');return task
+        source=backup(5);guard=backup(7)
+        def submit(s,g):return self.enqueue(op='restoreStage',boot=dict(snapshot=s,protection=g,original='f'*64),request_id='stage:'+g)
+        with self.assertRaises(ValueError):submit(source,source)
+        with self.assertRaises(ValueError):submit(guard,source)
+        task=submit(source,guard)['taskId'];self.assertEqual(submit(source,guard)['taskId'],task)
+        payload=self.send(9)['task']['boot'];self.assertEqual(payload['snapshot'],source);self.assertEqual(payload['protection'],guard)
+        with self.assertRaises(ValueError):self.ack(10,task,status='verified')
+        self.ack(11,task,status='verified',containerId='c'*64)
+        self.assertEqual(self.tasks.get(self.a,task)['containerId'],'c'*64)
+        args=dict(snapshot=source,protection=guard,original='f'*64,stage=task,keyRevision=0,kbRevision=0,computer='pc',owner='owner')
+        def audit(packet):return self.enqueue(op='restoreAudit',boot=packet,request_id='audit:'+guard+':'+'b'*32)
+        with self.assertRaisesRegex(ValueError,'NODE_UPGRADE_REQUIRED'):audit(args)
+        self.send(12,'/node/report',report=dict(self.report,restoreAudit=True))
+        with self.assertRaises(ValueError):audit(dict(args,stage=guard))
+        check_id=audit(args)['taskId'];self.assertEqual(self.send(13)['task']['boot']['candidate'],'c'*64)
+        with self.assertRaises(ValueError):self.ack(14,check_id,status='verified')
+        self.ack(15,check_id,status='verified',containerId='c'*64)
+        self.assertEqual(self.tasks.staged_history(self.a,'e',guard)['audit']['status'],'verified')
+        def merge():return self.enqueue(op='restoreMerge',boot=args,request_id='merge:'+guard)
+        with self.assertRaisesRegex(ValueError,'NODE_UPGRADE_REQUIRED'):merge()
+        self.send(16,'/node/report',report=dict(self.report,restoreAudit=True,restoreMerge=True))
+        mid=merge()['taskId'];self.assertEqual(self.send(17)['task']['op'],'restoreMerge')
+        for cid in ('c'*64,'f'*64):
+            with self.assertRaises(ValueError):self.ack(18,mid,status='verified',containerId=cid)
+        self.ack(19,mid,status='verified',containerId='d'*64)
+        self.assertEqual(self.tasks.staged_history(self.a,'e',guard)['merge']['candidate'],'d'*64)
+        self.assertEqual(merge()['taskId'],mid)
+        def switch():return self.enqueue(op='restoreSwitch',boot=args,request_id='switch:'+guard)
+        with self.assertRaisesRegex(ValueError,'NODE_UPGRADE_REQUIRED'):switch()
+        self.send(20,'/node/report',report=dict(self.report,restoreSwitch=True))
+        switch_id=switch()['taskId']
+        with self.assertRaisesRegex(ValueError,'IM_CHECK_UNAVAILABLE'):self.send(21)
+        calls=[]
+        self.tasks.identity_check=lambda packet:calls.append(packet) or True
+        self.assertEqual(self.send(21)['task']['boot']['merged'],'d'*64)
+        self.assertEqual(calls,[dict(tenant=self.a,employee='e',assignment='a',computer='pc',owner='owner')])
+        self.tasks.identity_check=None
+        self.assertEqual(self.send(22)['task']['taskId'],switch_id)
+        with self.assertRaises(ValueError):self.ack(23,switch_id,status='paused',containerId='c'*64)
+        if not uncertain:
+            self.ack(24,switch_id,status='paused',containerId='d'*64)
+            self.assertEqual(self.tasks.staged_history(self.a,'e',guard)['switch']['status'],'paused');return
+        self.ack(24,switch_id,status='failed',containerId='',errorCode='SWITCH_UNKNOWN')
+        self.send(25,'/node/report',report=dict(self.report,restoreInspect=True))
+        def inspect(key):return self.enqueue(op='restoreInspect',boot=dict(protection=guard),request_id='inspect:'+guard+':'+key*32)
+        task=inspect('1')['taskId'];self.assertEqual(inspect('1')['taskId'],task)
+        with self.assertRaises(ValueError):inspect('2')
+        self.assertEqual(self.send(26)['task']['boot']['switchId'],switch_id)
+        with self.assertRaises(ValueError):self.ack(27,task,status='paused',containerId='c'*64)
+        self.ack(28,task,status='failed',containerId='',errorCode='SWITCH_UNKNOWN')
+        retry=inspect('2')['taskId'];self.send(29);self.ack(30,retry,status='paused',containerId='d'*64)
+        self.assertEqual(self.tasks.staged_history(self.a,'e',guard)['switch']['status'],'paused')
+        with self.assertRaises(ValueError):inspect('3')
+
+
+
+
+    def test_snapshot_catalog_receipts(self):
+        tid=self.enqueue()['taskId'];self.send(2);self.ack(3,tid)
+        data=dict(containerId='f'*64,target='sha256:'+'a'*64)
+        snap=self.enqueue(op='upgradeSnapshot',boot=data,request_id='first')['taskId']
+        self.send(4);self.assertEqual(self.tasks.snapshot_history(self.a,'e'),[])
+        with self.assertRaises(ValueError):self.ack(5,snap,status='snapshotted',containerId='b'*64)
+        self.assertEqual(self.tasks.snapshot_history(self.a,'e'),[])
+        self.ack(6,snap,status='snapshotted');self.ack(7,snap,status='snapshotted')
+        rejected=self.enqueue(op='upgradeSnapshot',boot=data,request_id='second')['taskId']
+        self.send(8);self.ack(9,rejected,status='failed',errorCode='SNAPSHOT_SPACE')
+        item,=Tasks(self.org).snapshot_history(self.a,'e')
+        self.assertEqual((item['taskId'],item['source'],item['target']),(snap,IMAGE,data['target']))
+        self.assertTrue(item['received']);self.assertEqual(self.tasks.snapshot_history(self.b,'e'),[])
+        self.assertEqual(self.tasks.snapshot_history(self.a,'other'),[])
+        req=dict(tenant=self.a,node=self.node,employee='e',assignment='a',image=IMAGE,op='snapshotVerify',boot=dict(snapshot=snap),request_id='verify-1')
+        with self.assertRaisesRegex(ValueError,'NODE_UPGRADE_REQUIRED'):self.tasks.enqueue(**req)
+        self.send(10,'/node/report',report=dict(self.report,snapshotVerify=True))
+        with self.assertRaises(ValueError):self.tasks.enqueue(**dict(req,boot=dict(snapshot=rejected)))
+        job=self.tasks.enqueue(**req);self.assertEqual(self.tasks.enqueue(**req),job)
+        packet=self.send(11)['task'];self.assertEqual(packet['boot']['snapshot'],snap)
+        with self.assertRaises(ValueError):self.ack(12,job['taskId'],status='verified',containerId='a'*64)
+        self.ack(13,job['taskId'],status='verified')
+        self.assertEqual(self.tasks.snapshot_history(self.a,'e')[0]['validation'],'verified')
+
+
     def test_recover_exact_upgrade(self):
         tid=self.enqueue()['taskId'];self.send(2);self.ack(3,tid)
         data=dict(containerId='f'*64,target='sha256:'+'a'*64)
@@ -176,6 +270,24 @@ class Queue(unittest.TestCase):
         with self.assertRaises(ValueError):self.ack(6,job['taskId'],containerId='d'*64,status='snapshotted')
         self.ack(7,job['taskId'],status='snapshotted')
         self.assertEqual(self.tasks.get(self.a,job['taskId'])['status'],'snapshotted')
+
+    def test_image_bound_to_delivered_upgrade(self):
+        import hashlib,base64
+        tid=self.enqueue()['taskId'];self.send(2);self.ack(3,tid)
+        target='sha256:'+'a'*64;data=b'fixture-image';sha=hashlib.sha256(data).hexdigest()
+        self.enterContext(patch.dict(os.environ,DE_WORKER_CATALOG=json.dumps({'next':target}),DE_IMAGE_STORE=str(self.folder)))
+        (self.folder/(sha+'.tar.gz')).write_bytes(data)
+        (self.folder/'index.json').write_text(json.dumps({target:dict(size=len(data),sha256=sha)}))
+        task=self.enqueue(op='upgradeCheck',boot=dict(containerId='f'*64,target=target),request_id='image')['taskId']
+        query=dict(taskId=task,index=0)
+        with self.assertRaises(ValueError):self.send(4,'/node/image',**query)
+        self.send(4)
+        with self.assertRaises(ValueError):self.send(5,'/node/image',taskId=tid,index=0)
+        with self.assertRaises(ValueError):self.send(5,'/node/image',taskId=task,index=1)
+        reply=self.send(5,'/node/image',**query)
+        self.assertEqual(base64.b64decode(reply['data']),data);self.assertEqual(reply['target'],target)
+        self.ack(6,task,status='ready')
+        with self.assertRaises(ValueError):self.send(7,'/node/image',**query)
 
     def test_upgrade_probe(self):
         tid=self.enqueue()['taskId'];self.send(2);self.ack(3,tid)

@@ -47,6 +47,7 @@ if(!(await one("SELECT to_regclass('de16_people') AS ready")).ready){
   })
 }
 await query(fs.readFileSync('/overlay/file-handoff.sql','utf8'))
+await query(fs.readFileSync('/overlay/mention-clock.sql','utf8'))
 await query('ALTER TABLE de_group_seats ADD COLUMN IF NOT EXISTS joined_after integer NOT NULL DEFAULT 0')
 await query(`CREATE TABLE IF NOT EXISTS de23_transfers(
   tenant text NOT NULL,employee text NOT NULL,request_id text NOT NULL,fingerprint text NOT NULL,
@@ -326,6 +327,17 @@ app.post(['/:op','/member/:op'],express.json({limit:'3mb',inflate:false}),async(
     if(op==='runtime-renew')return renew(id(b.tenant),b,token)
     need(timingSafeEqual(Buffer.from(hash(token)),Buffer.from(internal)),401)
     const t=id(b.tenant)
+    if(op==='restoreIdentity'){
+      need(req.path==='/restoreIdentity'&&Object.keys(b).sort().join(',')==='assignment,computer,employee,owner,tenant',403)
+      const active=await one(`SELECT 1 AS live FROM de16_agents a
+        JOIN participants p ON p.id=a.employee AND p.company_id=a.tenant AND p.computer_id=a.computer
+        JOIN computers d ON d.id=a.computer AND d.company_id=a.tenant AND d.revoked_at IS NULL
+        JOIN de16_people o ON o.tenant=a.tenant AND o.member=a.owner AND o.active
+        WHERE a.tenant=$1 AND a.employee=$2 AND a.owner=$3 AND a.computer=$4 AND p.runtime_assignment_id=$5
+        AND NOT a.retired AND a.direct IS NOT NULL AND a.device IS NOT NULL AND p.kind='agent' AND p.departed_at IS NULL`,
+        [t,id(b.employee),id(b.owner),id(b.computer),id(b.assignment)])
+      need(active?.live===1,403);return {ok:true,active:true}
+    }
     if(op==='employeePresence'){
       need(Array.isArray(b.items)&&b.items.length<=1000&&b.items.every(x=>typeof x.id==='string'&&['running','paused','pending','offline','unknown'].includes(x.state)))
       await query(`INSERT INTO de_employee_presence(tenant,employee,state,seen)

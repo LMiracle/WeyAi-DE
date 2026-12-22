@@ -90,6 +90,17 @@ class Tests(unittest.TestCase):
         self.boot=f.boot.copy()
         self.open(); self.addCleanup(self.close)
 
+    def test_node_busy_pause_never_executes_late(self):
+        self.w.node_id='fixture';self.cmd('activate',**self.boot)
+        result=[]
+        def pause():
+            try:result.append(self.cmd('pause')['status'])
+            except ValueError as err:result.append(str(err))
+        with self.w.lock:
+            t=threading.Thread(target=pause);t.start();t.join(1)
+            busy=result.copy()
+        t.join(3);self.assertEqual(busy,['SLOT_BUSY']);self.assertEqual(self.cmd('state')['status'],'running')
+        self.assertEqual(self.cmd('pause')['status'],'paused')
     def open(self): self.w = Worker(self.root,self.env)
     def close(self): self.w.close()
     def cmd(self, op, **body): return self.w.command(op,body)
@@ -529,7 +540,7 @@ class Tests(unittest.TestCase):
         self.cmd('activate',**self.boot)
         self.f.answer='- 核账\n- 复核'
         self.f.events.append(dict(id='m-2',sequence=1,author='A-owner',agents=['A-e'],body='小陈，核对订单'))
-        self.w.tick();self.assertEqual(self.f.posts[0]['text'],'• 核账 • 复核')
+        self.w.tick();self.assertEqual(self.f.posts[0]['text'],'核账 复核')
 
     def test_dm_group_budget_restart(self):
         self.cmd('activate',**self.boot)

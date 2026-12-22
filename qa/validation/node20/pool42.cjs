@@ -11,7 +11,7 @@ const pin=crypto.createHash('sha256').update(cert.publicKey.export({type:'spki',
   await page.goto(input.url);await page.fill('[name=username]','admin');await page.fill('#auth [name=password]',input.password)
   await page.locator('#auth button').click();await page.locator('#workspace').waitFor();assert.equal(await page.getByRole('button',{name:'部署节点',exact:true}).count(),0)
   if(!input.prepared&&!input.check){
-   await page.getByRole('button',{name:'添加服务器',exact:true}).click();await page.locator('#nodeRows').getByText('Docker Linux',{exact:true}).waitFor()
+   await page.getByRole('button',{name:'手动邀请',exact:true}).click();await page.locator('#nodeRows').getByText('Docker Linux',{exact:true}).waitFor()
    await page.getByLabel('节点名称').fill('全局备用机');const [r]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/nodeInvite')),page.locator('#nodeInvite button').click()]);assert.equal(r.status(),200);assert.deepEqual(r.request().postDataJSON(),{name:'全局备用机'});await page.locator('#nodeRows').getByText('全局备用机',{exact:true}).waitFor()
   }
   await page.locator('#tenantPicker').selectOption(input.tenant)

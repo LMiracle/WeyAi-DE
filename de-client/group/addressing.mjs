@@ -54,6 +54,21 @@ export function groupDecision({employeeId,config,room,event},detail={}) {
   for(const [index,piece] of text.split(/[;；\n]/u).entries()) {
     const clause=piece.trim(); let targets=[],task='';
     if(clause.startsWith('@')) {
+      if(detail.openRoom===true && detail.namedMentions===true && !detail.mentionsOnly){
+        const recipients=new Set();let rest=clause;
+        while(rest.startsWith('@')){
+          const part=/^@([^\s,，:：、@]+)(?=$|[\s,，:：、@])/u.exec(rest);
+          if(!part)break;
+          const token=part[1];rest=rest.slice(part[0].length).replace(separator,'');
+          if(['all','所有人','全体成员'].includes(token)){for(const p of emps)recipients.add(p.id);continue}
+          if(members.has(token)){if(members.get(token)==='agent')recipients.add(token);continue}
+          const matches=emps.filter(p=>p.aliases.includes(token));
+          if(matches.length===1)recipients.add(matches[0].id);
+          else if(matches.length>1)ambiguous=true;
+        }
+        if(recipients.has(employeeId))mine.push({index,task:rest||clause});
+        continue;
+      }
       const mention=/^@([^\s,，:：、@]+)(?:[\s,，:：、]+|$)(.*)$/u.exec(clause);
       if(!mention) continue;
       if(emps.some(p=>p.id===mention[1])) targets=[mention[1]];

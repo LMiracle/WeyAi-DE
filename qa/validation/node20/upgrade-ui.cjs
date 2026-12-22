@@ -13,11 +13,35 @@ const pin=crypto.createHash('sha256').update(cert.publicKey.export({type:'spki',
   const {owner,name,role,modelName,nodeId}=input.args
   const card=page.locator('#employees article').filter({hasText:name})
   const button=label=>card.getByRole('button',{name:label,exact:true})
-  const [label,route]=({check:['升级预检','checkUpgrade'],pause:['暂停','pause'],snapshot:['创建升级快照','snapshotUpgrade'],apply:['确认换版','applyUpgrade'],resume:['恢复','resume']})[input.step]
-  if(input.step==='check')await card.getByLabel('目标版本').selectOption('rc3')
+  if(['schedule','disable'].includes(input.step)){
+   const enable=input.step==='schedule',plan=card.locator('details').filter({has:page.locator('summary').filter({hasText:/^定时备份 ·/})})
+   await plan.locator('summary').click();const cb=plan.getByLabel('启用计划');assert.equal(await cb.isChecked(),!enable)
+   if(!enable){await card.locator('small').filter({hasText:/^定时备份 · 已备份/}).waitFor()}
+   await cb.setChecked(enable);await plan.getByLabel('备份周期').selectOption('-1')
+   if(enable){const time=new Date(Date.now()+8*3600000+85000).toISOString().slice(11,16);await plan.getByLabel('备份时间').fill(time)}
+   page.on('dialog',d=>d.accept())
+   const [r]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/backupSchedule')),button('保存备份计划').click()])
+   const body=r.request().postDataJSON();assert.equal(body.tenantId,input.tenant);assert.equal(body.id,input.id)
+   const saved=await r.json();assert.equal(r.status(),200,saved.error);assert.equal(saved.enabled,enable)
+   await plan.locator('summary').filter({hasText:enable?'下次':'未开启'}).waitFor();console.log(JSON.stringify(saved));return
+  }
+  if(['protect','audit','history53'].includes(input.step)){
+   await card.locator('summary').filter({hasText:'备份与快照'}).click()
+   if(input.step==='history53'){
+    await card.getByText(/校验失败：数据损坏/).waitFor();console.log('{}');return
+   }
+  }
+  if(input.step==='revoked53'){await card.getByText(/IM 执行身份已失效/).waitFor();console.log('{}');return}
+  if(input.step==='merged'){await card.getByText(/合并卷已核验，未启动/).waitFor();console.log('{}');return}
+  if(input.step==='blocked53'){await card.getByText(/禁止接管：当前卷在保护点后已变化/).waitFor();console.log('{}');return}
+  if(input.step==='staged'){await card.getByText(/历史卷已核验 · 候选未启动/).waitFor();console.log('{}');return}
+  const [label,route]=({inspect53:['核实接管状态','restoreInspect'],rollbackResume:['恢复','resume'],switch:['切换至合并卷','restoreSwitch'],switchResume:['恢复','resume'],merge:['生成合并卷','restoreMerge'],compare:['接管前比对','restoreAudit'],stage:['创建隔离恢复卷','restoreStage'],protect:['恢复预检','restoreProtect'],backup:['立即备份','manualBackup'],audit:['只读校验','snapshotVerify'],verify:['核对原实例','verifySource'],auto:['一键升级','autoUpgrade'],check:['升级预检','checkUpgrade'],pause:['暂停','pause'],snapshot:['创建升级快照','snapshotUpgrade'],apply:['确认换版','applyUpgrade'],resume:['恢复','resume']})[input.step]
+  if(['auto','check'].includes(input.step))await card.getByLabel('目标版本').selectOption('rc3')
+  if(input.step==='rollbackResume')await card.getByText(/原实例已恢复并保持暂停/).waitFor()
+  if(input.step==='switchResume')await card.getByText(/已切换至合并卷/).waitFor()
   if(input.step==='resume')await card.getByText(/换版成功/).waitFor()
   page.on('dialog',d=>d.accept())
-  const [response]=await Promise.all([page.waitForResponse(r=>r.url()===input.url+'/api/'+route),button(label).click()])
+  const [response]=await Promise.all([page.waitForResponse(r=>r.url()===input.url+'/api/'+route),(['audit','protect'].includes(input.step)?button(label).first():button(label)).click()])
   const body=response.request().postDataJSON();assert.equal(body.id,input.id);assert.equal(body.tenantId,input.tenant)
   const result=await response.json();assert.equal(response.status(),200,result.error)
   console.log(JSON.stringify(result))

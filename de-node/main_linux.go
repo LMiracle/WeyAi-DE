@@ -153,6 +153,9 @@ func exchange(h *http.Client, endpoint string, payload any, key ed25519.PrivateK
 	if reply != nil && r.URL.Path != "/node/report" {
 		limit = 256 << 10
 	}
+	if r.URL.Path == "/node/image" {
+		limit = 6 << 20
+	}
 	data, e := io.ReadAll(io.LimitReader(resp.Body, int64(limit+1)))
 	if e != nil || len(data) > limit {
 		return errors.New("invalid response")

@@ -19,6 +19,13 @@ type report struct {
 	HostOS          string       `json:"hostOS,omitempty"`
 	HostIP          string       `json:"hostIP,omitempty"`
 	Instances       []instance44 `json:"instances,omitempty"`
+	RestoreInspect  bool         `json:"restoreInspect,omitempty"`
+	RestoreSwitch   bool         `json:"restoreSwitch,omitempty"`
+	RestoreMerge    bool         `json:"restoreMerge,omitempty"`
+	RestoreAudit    bool         `json:"restoreAudit,omitempty"`
+	RestoreStage    bool         `json:"restoreStage,omitempty"`
+	ManualBackup    bool         `json:"manualBackup,omitempty"`
+	SnapshotVerify  bool         `json:"snapshotVerify,omitempty"`
 	Ready           bool         `json:"ready,omitempty"`
 	Preparation     *poolResult  `json:"preparation,omitempty"`
 	Prepared        []string     `json:"preparedTenants,omitempty"`
@@ -94,7 +101,7 @@ func ticks() (total, idle uint64) {
 	return
 }
 func collect(ip string) report {
-	r := report{OS: runtime.GOOS, Arch: runtime.GOARCH, Version: "2.0.0-rc.4.2", CPUCount: runtime.NumCPU(), Kernel: proc("sys/kernel/osrelease")}
+	r := report{RestoreInspect: true, RestoreSwitch: true, RestoreMerge: true, RestoreAudit: true, RestoreStage: true, ManualBackup: true, SnapshotVerify: true, OS: runtime.GOOS, Arch: runtime.GOARCH, Version: "2.0.0-rc.4.2", CPUCount: runtime.NumCPU(), Kernel: proc("sys/kernel/osrelease")}
 	r.Hostname, _ = os.Hostname()
 	if ip != "" && localIP(ip) {
 		r.IP = ip

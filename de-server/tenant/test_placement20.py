@@ -7,8 +7,12 @@ from placement20 import Placement
 class Queue:
     def __init__(self):self.jobs={}
     def enqueue(self,t,n,e,a,i,op,boot,r):
-        self.jobs.setdefault(r,dict(taskId=r,employeeId=e,assignmentId=a,nodeId=n,status='pending',errorCode='',containerId=''))
+        self.jobs.setdefault(r,dict(op=op,taskId=r,employeeId=e,assignmentId=a,nodeId=n,status='pending',errorCode='',containerId=''))
         return self.jobs[r]
+    def restore_source(self,*args):pass
+    def backup_capable(self,t,node):return True
+    def upgrade_pending(self,node):
+        return any(j['nodeId']==node and j['status']=='pending' and j.get('op') in ('upgradeCheck','upgradeSnapshot','upgradeApply') for j in self.jobs.values())
     def get(self,t,task):return self.jobs[task]
 
 class TestPlacement(unittest.TestCase):

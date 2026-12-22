@@ -1,7 +1,7 @@
 // Minimal exact-context applicator for this offline scratch image (no git/busybox).
 import fs from 'node:fs'
 const read=p=>fs.readFileSync(p,'utf8').replaceAll('\r\n','\n')
-for(const patch of ['conditional-send','targeted-pair','group-membership-read','group-events-read','group-candidate-basis','dual-version-reply','group-write-scope','team-contribution','resident-siblings','direct-incoming','handoff','contiguous-retry','human-group','work-state','binary-upload','group-discovery']) {
+for(const patch of ['conditional-send','targeted-pair','group-membership-read','group-events-read','group-candidate-basis','dual-version-reply','group-write-scope','team-contribution','resident-siblings','direct-incoming','handoff','contiguous-retry','human-group','work-state','binary-upload','group-discovery','mention-clock','chat-bubbles']) {
   const diff=read(`/overlay/employee-${patch}.patch`)
   const sections=diff.split(/^\+\+\+ b\//m).slice(1)
   if(!sections.length) throw Error(patch)

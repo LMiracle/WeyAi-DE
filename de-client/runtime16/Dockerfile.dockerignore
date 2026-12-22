@@ -7,6 +7,7 @@
 !de-client/runtime16/**
 !de-client/enterprise16/worker16.py
 !de-client/enterprise16/knowledge26.py
+!de-client/resident/chat_voice.py
 !de-client/resident/model_bridge.py
 !de-client/resident/employee_identity.py
 !de-client/resident/group_turn.py

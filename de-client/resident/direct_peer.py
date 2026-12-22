@@ -5,6 +5,7 @@ from pathlib import Path
 from model_bridge import require
 from employee_runtime import Runtime, PREFIX,INSTALL,ROOT
 from turn_host import code
+from chat_voice import bubbles,SEP,deliverable,burst
 
 class LocalRuntime(Runtime):
     # A private mount namespace, not the system /var/lib runtime tree.
@@ -77,7 +78,29 @@ class Direct:
             require(seq==self.cursor+1,'DM_GAP')
             if r['author_id']!=self.owner or r.get('kind')!='text':self.advance(seq);continue
             require(re.fullmatch('m-[A-Za-z0-9_-]{1,126}',mid),'DM_ORIGIN')
+            group=[r]
+            if getattr(self,'native_bursts',False):
+                group=burst(rows[i:i+4],self.owner)
+                # Yield the worker lock between polls so group messages still progress.
+                if len(group)<4 and i+len(group)==len(rows) and group[-1].get('created_at'):
+                    from datetime import datetime
+                    try:age=time.time()-datetime.fromisoformat(group[-1]['created_at'].replace('Z','+00:00')).timestamp()
+                    except (TypeError,ValueError,AttributeError):age=None
+                    if age is not None and 0<=age<1.4:
+                        self.next_poll=now+1.4-age;return
             with self.db() as db:
+                db.execute('CREATE TABLE IF NOT EXISTS direct_bursts(room TEXT,first TEXT,last TEXT,PRIMARY KEY(room,first),UNIQUE(room,last))')
+                saved=db.execute('SELECT last FROM direct_bursts WHERE room=? AND first=?',(self.room,mid)).fetchone()
+                if saved:
+                    end=next((j for j,x in enumerate(rows[i:i+4]) if x['id']==saved[0]),None)
+                    require(end is not None,'DM_GAP');group=rows[i:i+end+1]
+                    require(all(x['author_id']==self.owner and x['sequence']==seq+j for j,x in enumerate(group)),'DM_SCOPE')
+                elif db.execute('SELECT 1 FROM direct_inbox WHERE mid=?',(mid,)).fetchone():group=[r]
+                elif len(group)>1:
+                    db.execute('INSERT INTO direct_bursts VALUES(?,?,?)',(self.room,mid,group[-1]['id']))
+                if len(group)>1:
+                    r=dict(group[-1],body='\n'.join(x['body'] for x in group));seq=r['sequence'];mid=r['id']
+                    require(re.fullmatch('m-[A-Za-z0-9_-]{1,126}',mid),'DM_ORIGIN')
                 db.execute('CREATE TABLE IF NOT EXISTS direct_pending(room TEXT,mid TEXT,seq INTEGER,answer TEXT,state TEXT,PRIMARY KEY(room,mid))')
                 claimed=db.execute('INSERT OR IGNORE INTO direct_inbox VALUES(?,?)',(self.room,mid)).rowcount
                 pending=db.execute('SELECT answer,state FROM direct_pending WHERE room=? AND mid=? AND seq=?',(self.room,mid,seq)).fetchone()
@@ -89,12 +112,14 @@ class Direct:
                 self.advance(seq);return
             if claimed:
                 self.work_state(mid,'running')
-                pairs=[];by_id={m['id']:m for m in rows[:i] if m['author_id']==self.owner}
+                pairs=[];previous_root=None;by_id={m['id']:m for m in rows[:i] if m['author_id']==self.owner}
                 for prev in rows[:i]:
                     user=by_id.get(prev.get('quoted_message_id'))
                     if user and re.match(r'^\s*(?:查知识库|知识库检索)[:：\s]',user.get('body') or ''):continue
                     if user and prev['author_id']==self.worker and prev.get('body') and not prev.get('attachments'):
-                        pairs.extend([dict(role='user',content=user['body'] or '[附件]'),dict(role='assistant',content=prev['body'])])
+                        if pairs and previous_root==user['id']:pairs[-1]['content']+='\n'+prev['body']
+                        else:pairs.extend([dict(role='user',content=user['body'] or '[附件]'),dict(role='assistant',content=prev['body'])])
+                        previous_root=user['id']
                 messages=[dict(role='system',content='负责人私聊'),*pairs[-4:],dict(role='user',content=r['body'] or '[附件]')]
                 job=dict(origin=mid,id=mid,messages=messages,quote=r.get('quoted_message_id'))
                 try:
@@ -115,6 +140,8 @@ class Direct:
                 h._check(epoch)
                 require(answer and not answer.startswith('--as') and not re.search(r'</?(tool_call|function_call)>',answer,re.I),'DM_BODY')
                 state='failed' if h.last_error else 'completed'
+                if not h.last_error and not job.get('files') and not deliverable(r['body'] or ''):
+                    answer=SEP.join(bubbles(r['body'] or '',answer))
             elif pending:
                 answer,state=pending
             else:
@@ -126,6 +153,7 @@ class Direct:
             h._check(epoch)
             effect,=self.cli('reply',self.room,'--quote',mid,'--',answer)['sideEffects']
             require(effect['authorId']==self.worker and effect['conversationId']==self.room and effect['quotedMessageId']==mid,'DM_SEND')
-            require(any(x['id']==effect['messageId'] and x['body']==answer and x['quoted_message_id']==mid and x['author_id']==self.worker for x in self.rows()),'DM_READBACK')
+            sent=[x for x in self.rows() if x.get('quoted_message_id')==mid and x['author_id']==self.worker and not x.get('attachments')]
+            require(any(x['id']==effect['messageId'] for x in sent) and (any(x['body']==answer for x in sent) or [x['body'] for x in sent]==answer.split(SEP)),'DM_READBACK')
             self.work_state(mid,state,effect['messageId'])
             self.advance(seq);return

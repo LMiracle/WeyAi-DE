@@ -23,7 +23,7 @@ USER 10001:10001
 # Search resolves the packaged binary lazily; a successful SDK boot alone is insufficient.
 RUN ["/opt/dsh/node/bin/node","--input-type=module","-e","import {execFileSync} from 'node:child_process'; import {resolveRgPath} from '/opt/dsh/packages/util/ripgrep/lib/index.js'; execFileSync(await resolveRgPath(),['--no-config','-F','linux-x64','/opt/dsh/runtime.json']);"]
 COPY de-client/enterprise16/worker16.py de-client/enterprise16/knowledge26.py /app/de-client/enterprise16/
-COPY de-client/resident/model_bridge.py de-client/resident/employee_identity.py /app/de-client/resident/
+COPY de-client/resident/chat_voice.py de-client/resident/model_bridge.py de-client/resident/employee_identity.py /app/de-client/resident/
 COPY de-client/resident/group_turn.py de-client/resident/turn_host.py de-client/resident/direct_peer.py /app/de-client/resident/
 COPY de-client/resident/resident_capability.py /app/de-client/resident/
 COPY de-client/group/addressing.mjs de-client/group/frozen-routing.mjs de-client/group/resident-route.mjs /app/de-client/group/

@@ -12,6 +12,8 @@ class Recall(Fixture):
         if self.path!='/v1/chat/completions':return self.send_error(404)
         req=json.loads(self.rfile.read(size));messages=req['messages'];assert req['stream']
         serialized=[json.dumps(m,ensure_ascii=False) for m in messages]
+        if 'DE51-HOLD-REPLY' in serialized[-1] and not Path('/tmp/qa51-active').exists():
+            Path('/tmp/qa51-active').touch();threading.Event().wait(12)
         hits=[s for s in serialized if re.search('HT[A-F0-9]{12}',s)]
         recall=len(hits)==1 and 'memos_context' in hits[0] and not re.search('HT[A-F0-9]{12}',serialized[-1])
         if recall:answer=re.findall('HT[A-F0-9]{12}',hits[0])[0]

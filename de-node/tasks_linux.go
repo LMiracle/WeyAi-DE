@@ -106,12 +106,27 @@ func decodePoll(b []byte, node string) (*task, error) {
 			return nil, errTask
 		}
 		fields = append(fields, "boot")
+	case "restoreInspect":
+		if _, ok := probePayload(t); !ok {
+			return nil, errTask
+		}
+		fields = append(fields, "boot")
+	case "restoreStage", "restoreAudit", "restoreMerge", "restoreSwitch":
+		if _, ok := stagePayload(t); !ok {
+			return nil, errTask
+		}
+		fields = append(fields, "boot")
+	case "snapshotVerify":
+		if _, ok := verifyPayload(t); !ok {
+			return nil, errTask
+		}
+		fields = append(fields, "boot")
 	case "upgradeApply":
 		if _, ok := applyPayload(t); !ok {
 			return nil, errTask
 		}
 		fields = append(fields, "boot")
-	case "upgradeCheck", "upgradeSnapshot":
+	case "upgradeCheck", "upgradeSnapshot", "manualBackup":
 		if _, ok := checkPayload(t); !ok {
 			return nil, errTask
 		}
@@ -140,7 +155,7 @@ type checkRequest struct{ ContainerID, Target string }
 
 func checkPayload(t task) (checkRequest, bool) {
 	var b checkRequest
-	ok := exactObject(t.Boot, "containerId", "target") && json.Unmarshal(t.Boot, &b) == nil && imageID.MatchString("sha256:"+b.ContainerID) && imageID.MatchString(b.Target) && b.Target != t.Image
+	ok := exactObject(t.Boot, "containerId", "target") && json.Unmarshal(t.Boot, &b) == nil && imageID.MatchString("sha256:"+b.ContainerID) && imageID.MatchString(b.Target) && (b.Target == t.Image) == (t.Op == "manualBackup")
 	return b, ok
 }
 func freezeID(raw []byte) string {
@@ -287,7 +302,7 @@ func (n *nodeSession) poll(x *executor, ticks <-chan time.Time) error {
 			return errTask
 		}
 		switch t.Op {
-		case "activate", "pause", "resume", "state", "replaceKey", "kbPolicy", "resumeUpgrade", "upgradeCheck", "upgradeApply", "upgradeSnapshot":
+		case "activate", "pause", "resume", "state", "replaceKey", "kbPolicy", "resumeUpgrade", "upgradeCheck", "upgradeApply", "upgradeSnapshot", "snapshotVerify", "manualBackup", "restoreStage", "restoreAudit", "restoreMerge", "restoreSwitch", "restoreInspect":
 		default:
 			return errTask
 		}
@@ -326,6 +341,14 @@ func (n *nodeSession) poll(x *executor, ticks <-chan time.Time) error {
 		if last.Employee != t.Employee || last.Assignment != t.Assignment {
 			return errTask
 		}
+	} else if t.Op == "restoreInspect" {
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		result := n.inspectSwitch(ctx, x, *t, scope)
+		cancel()
+		n.id.Last = &result
+	} else if t.Op == "snapshotVerify" {
+		result := n.verifySnapshot(*t, scope)
+		n.id.Last = &result
 	} else if t.Op == "upgradeApply" {
 		ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
 		defer cancel()
@@ -348,6 +371,7 @@ func (n *nodeSession) poll(x *executor, ticks <-chan time.Time) error {
 		n.id.Last = &result
 	} else {
 		var err error
+		baseExecutor := x
 		x, err = n.forEmployee(x, *t)
 		if err != nil {
 			return err
@@ -356,7 +380,11 @@ func (n *nodeSession) poll(x *executor, ticks <-chan time.Time) error {
 		defer cancel()
 		done := make(chan receipt, 1)
 		go func() {
-			if t.Op == "upgradeSnapshot" {
+			if t.Op == "restoreStage" || t.Op == "restoreAudit" || t.Op == "restoreMerge" || t.Op == "restoreSwitch" {
+				done <- n.stageHistory(ctx, x, baseExecutor, *t, scope)
+				return
+			}
+			if t.Op == "upgradeSnapshot" || t.Op == "manualBackup" {
 				done <- n.coldSnapshot(ctx, x, *t, scope)
 				return
 			}
@@ -366,6 +394,20 @@ func (n *nodeSession) poll(x *executor, ticks <-chan time.Time) error {
 		for {
 			select {
 			case r := <-done:
+				if t.Op == "upgradeCheck" && r.Code == "TARGET_MISSING" {
+					req, ok := checkPayload(*t)
+					client, valid := x.engine.(*engine.Client)
+					if ok && valid {
+						if reason := n.fetchImage(*t, req.Target, client, ticks); reason != "" {
+							r.Code = reason
+						} else {
+							// Re-inspect source ownership and health after a potentially long transfer.
+							verify, stop := context.WithTimeout(context.Background(), 30*time.Second)
+							r = x.execute(verify, scope, *t)
+							stop()
+						}
+					}
+				}
 				n.id.Last = &r
 				break wait
 			case <-ticks:

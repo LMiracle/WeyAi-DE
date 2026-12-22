@@ -1,0 +1,43 @@
+--- a/server/src/agents/runtime/server.ts
++++ b/server/src/agents/runtime/server.ts
+@@ -1,1 +1,9 @@
+-       ${versioned ? `json_build_object('clock',(SELECT revision FROM de_group_clock WHERE company_id=s.company_id AND conversation_id=s.id),
++        ${versioned ? `json_build_object('clock',COALESCE((SELECT revision FROM de_mention_clock WHERE company_id=s.company_id AND conversation_id=s.id AND origin=m.id),(SELECT revision FROM de_group_clock WHERE company_id=s.company_id AND conversation_id=s.id)),
++            'directed',EXISTS(SELECT 1 FROM de_mention_clock WHERE company_id=s.company_id AND conversation_id=s.id AND origin=m.id),
++            'followEmployee',(SELECT prev.author_id FROM messages prev
++              JOIN messages asked ON asked.company_id=prev.company_id AND asked.conversation_id=prev.conversation_id AND asked.id=prev.quoted_message_id
++              JOIN de_group_chain chain ON chain.company_id=prev.company_id AND chain.conversation_id=prev.conversation_id AND chain.root=asked.id AND chain.author=prev.author_id
++              JOIN de_group_roster_clock rc ON rc.company_id=chain.company_id AND rc.conversation_id=chain.conversation_id AND rc.revision=chain.roster
++              WHERE prev.company_id=s.company_id AND prev.conversation_id=s.id AND prev.sequence=m.sequence-1 AND asked.author_id=m.author_id
++              AND prev.created_at>=m.created_at-interval '5 minutes' AND prev.delivery_recipient_id IS NULL
++              AND NOT EXISTS(SELECT 1 FROM de_group_chain other WHERE other.company_id=chain.company_id AND other.conversation_id=chain.conversation_id AND other.root=chain.root AND other.author<>chain.author)),
+--- a/server/src/agents/cli.ts
++++ b/server/src/agents/cli.ts
+@@ -1,2 +1,8 @@
+     const draftBodyTrimmed = body.trim()
+-    if (draftBodyTrimmed.length > 0) {
++    // Explicit mentions deduplicate by root + responder, not answer text.
++    const addressed = de && (await pool.query(
++      `SELECT 1 FROM de_mention_clock WHERE company_id=$1 AND conversation_id=$2
++       AND origin=$3 AND revision::text=$4`,
++      [de.company,convoId,quotedMessageId,deCursor]
++    )).rowCount===1
++    if (draftBodyTrimmed.length > 0 && !addressed) {
+@@ -1,2 +1,7 @@
+-    if (authorizedRows[0].member_count > 2) {
+-      const draftBodyTrimmed = body.trim()
++    const addressedCommit = de && (await txClient.query(
++      `SELECT 1 FROM de_mention_clock WHERE company_id=$1 AND conversation_id=$2
++       AND origin=$3 AND revision::text=$4`,
++      [de.company,convoId,resolvedQuotedId,deCursor]
++    )).rowCount===1
++    if (authorizedRows[0].member_count > 2 && !addressedCommit) {
++      const draftBodyTrimmed = body.trim()
+@@ -1,1 +1,6 @@
+-  if (!monologueBypass && !sameTurnDelivery && cv[0].actor_is_agent && cv[0].member_count > 2) {
++  // A distinct addressed human root can predate the previous reply. Its
++  // revision, roster and unique root/author receipt are rechecked at commit.
++  const queuedMention=de && (await pool.query(
++    `SELECT 1 FROM de_mention_clock WHERE company_id=$1 AND conversation_id=$2 AND origin=$3 AND revision::text=$4`,
++    [de.company,convoId,quotedMessageId,deCursor])).rowCount===1
++  if (!queuedMention && !monologueBypass && !sameTurnDelivery && cv[0].actor_is_agent && cv[0].member_count > 2) {

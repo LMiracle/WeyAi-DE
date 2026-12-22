@@ -55,7 +55,14 @@ def verify(key,signature,raw):
 def validate_report(data):
     strings={'hostname','os','kernel','arch','ip','dockerVersion','dockerStatus','version'}
     numbers={'memoryTotal','memoryAvailable','diskTotal','diskAvailable','cpuCount','uptime'}
-    check(type(data) is dict and set(data)-{'preparedTenants','preparation','instances','ready','hostName','hostOS','hostIP'}==strings|numbers|{'cpuPercent'})
+    check(type(data) is dict and set(data)-{'preparedTenants','preparation','instances','ready','snapshotVerify','manualBackup','restoreStage','restoreAudit','restoreMerge','restoreSwitch','restoreInspect','hostName','hostOS','hostIP'}==strings|numbers|{'cpuPercent'})
+    if 'restoreInspect' in data:check(type(data['restoreInspect']) is bool)
+    if 'restoreSwitch' in data:check(type(data['restoreSwitch']) is bool)
+    if 'restoreMerge' in data:check(type(data['restoreMerge']) is bool)
+    if 'restoreAudit' in data:check(type(data['restoreAudit']) is bool)
+    if 'restoreStage' in data:check(type(data['restoreStage']) is bool)
+    if 'manualBackup' in data:check(type(data['manualBackup']) is bool)
+    if 'snapshotVerify' in data:check(type(data['snapshotVerify']) is bool)
     if 'ready' in data:check(type(data['ready']) is bool)
     for key in ('hostName','hostOS','hostIP'):
         if key in data:check(type(data[key]) is str and data[key].isprintable() and len(data[key])<=128)
