@@ -1,0 +1,26 @@
+--- a/server/src/agents/runtime/server.ts
++++ b/server/src/agents/runtime/server.ts
+@@ -1,1 +1,16 @@
+        m.id,m.sequence,m.author_id,
++       ${versioned ? `(
++          SELECT json_build_object('root',h.id,'sequence',h.sequence,'author',m.author_id,'human',h.author_id,
++            'request',h.body,'text',m.body)
++          FROM de_group_chain chain JOIN messages h ON h.id=chain.root AND h.company_id=s.company_id AND h.conversation_id=s.id
++          JOIN conversation_members cm ON cm.company_id=h.company_id AND cm.conversation_id=h.conversation_id AND cm.participant_id=h.author_id
++          JOIN participants human ON human.company_id=cm.company_id AND human.id=cm.participant_id AND human.kind='human' AND human.departed_at IS NULL
++          JOIN de_group_seats seat53 ON seat53.company_id=s.company_id AND seat53.conversation_id=s.id AND seat53.employee=$2 AND seat53.joined_after<h.sequence
++          JOIN de_group_roster_clock roster53 ON roster53.company_id=s.company_id AND roster53.conversation_id=s.id AND roster53.revision=chain.roster
++          WHERE chain.company_id=s.company_id AND chain.conversation_id=s.id AND chain.reply=m.id AND chain.author=m.author_id
++            AND chain.author<>$2 AND m.quoted_message_id=h.id AND h.sequence+1=m.sequence
++            AND h.kind='text' AND h.delivery_recipient_id IS NULL AND h.quoted_message_id IS NULL AND h.body !~ '^((文件)?接力|自主协作)[：:]'
++            AND m.kind='text' AND m.delivery_recipient_id IS NULL AND m.attachment IS NULL AND octet_length(m.body) BETWEEN 1 AND 4000
++            AND chain.after_message=(SELECT revision FROM de_group_clock WHERE company_id=s.company_id AND conversation_id=s.id)
++            AND NOT EXISTS(SELECT 1 FROM de_group_chain done WHERE done.company_id=s.company_id AND done.conversation_id=s.id AND done.root=h.id AND done.author=$2)
++       ) AS colleague,` : ''}
+@@ -1,1 +1,6 @@
+   const key={id:row.id,sequence:row.sequence}
++  if(versioned && row.colleague && row.agents.includes(row.author_id)) {
++    const {human,text,...colleague}=row.colleague
++    res.json({...base,message:{...key,author:human,body:text,agents:row.agents,colleague}})
++    return
++  }

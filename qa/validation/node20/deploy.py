@@ -7,7 +7,8 @@ inflight='--inflight' in sys.argv
 soak='--soak26' in sys.argv
 load25=soak or inflight or '--load25' in sys.argv
 if load25 and sys.argv[1:] not in (['--load25'],['--inflight'],['--soak26']):raise ValueError('isolated load only')
-voice54='--voice54' in sys.argv
+collab='--collab-local' in sys.argv
+voice54=collab or '--voice54' in sys.argv
 voice53=voice54 or '--voice53' in sys.argv
 mentions53=voice53 or '--mentions53' in sys.argv
 group25=mentions53 or '--group25' in sys.argv
@@ -107,7 +108,10 @@ def main(home):
     if health53:
         worker=docker('image','inspect','-f','{{.Id}}','weyai-de16-worker:qa-health53')
         assert worker=='sha256:aa454de8f096625c0a4ccfe68ee08cf1d2f4f16ae569770bd7fddcecce8abb82'
-    if voice54:
+    if collab:
+        worker=docker('image','inspect','-f','{{.Id}}','weyai-de16-worker:collab-qa54')
+        assert worker=='sha256:cac2c13700c56e71f703cd6e3b15923987b058641d56924987811d86ee98da90'
+    elif voice54:
         worker=docker('image','inspect','-f','{{.Id}}','weyai-de16-worker:voice54')
         assert worker=='sha256:bdd4848358acd1bbbe7b9d3297c3509311f099bf64593e488a61fd3579b21dc4'
     elif voice53:
@@ -139,7 +143,8 @@ def main(home):
         im_image='sha256:93cfd72ea6644cade764333cab2d1609f70d4c24ffa1f9103c266edb20d057e5'
         for name in ['main.mjs','member-api.mjs','service-scope.mjs']:transfer_env.extend(['-v',str(ROOT/'de-im/enterprise16'/name)+':/app/'+name+':ro'])
     if switch53:im_image='weyai-de16-im:switch53'
-    if mentions53:im_image='weyai-de16-im:voice54' if voice54 else 'weyai-de16-im:voice53' if voice53 else 'weyai-de16-im:mentions53'
+    if collab:im_image='weyai-de16-im:collab-local'
+    elif mentions53:im_image='weyai-de16-im:voice54' if voice54 else 'weyai-de16-im:voice53' if voice53 else 'weyai-de16-im:mentions53'
     im=launch('im',*transfer_env,'--tmpfs','/state:rw,size=512m','--tmpfs','/run:rw','-e','DE_INTERNAL_TOKEN',im_image)
     if close4:model_fixture=launch('host.docker.internal','--entrypoint','python3','-v',str(Path(__file__).resolve().parent)+':/qa:ro',server,'-B','/qa/rc4_recall_fixture.py')
     else:model_fixture=launch('host.docker.internal','--entrypoint','python3','-v',str(Path(__file__).with_name('model_fixture.py').resolve())+':/fixture.py:ro',server,'-B','/fixture.py')
@@ -219,7 +224,7 @@ except u.URLError as e:assert isinstance(e.reason,ssl.SSLCertVerificationError),
     docker('exec','-i',agent,'python3','-B','-c',"import os,json,sys;os.umask(0o077);os.makedirs('/state',exist_ok=True);[json.dump(v,open('/state/'+k,'x')) for k,v in json.load(sys.stdin).items()]",stdin=json.dumps(packet).encode())
     def cycle():docker('exec',agent,'/node','-server','https://server:8080','-state','/state','-ca','/ca','-enroll','/state/invite','-policy','/state/policy','-once')
     cycle();row=scoped('nodeList')['nodes'][0];assert row['status']=='online';print('registered',row['report']['dockerStatus'],flush=True)
-    args=dict(owner=member['id'],name='动态员工',role='测试',nodeId=node_id,requestId=secrets.token_hex(16),modelName='qwen2.5:1.5b')
+    args=dict(owner=member['id'],name='小黄' if collab else '动态员工',role='测试',nodeId=node_id,requestId=secrets.token_hex(16),modelName='qwen2.5:1.5b')
     if external:args.update(modelName='openai/gpt-6.2-sol',apiKey=secrets.token_hex(32),dshWorkspace=True)
     def browser(check):
         inp=dict(url=url,ca=(home/'ca').read_text(),tenant=tenant,password=password,args=args,check=check)
@@ -991,7 +996,7 @@ assert hmac.compare_digest(raw,sys.stdin.buffer.read())""",stdin=replacement.enc
             return json.loads(docker('exec','-i',im,'node','-e',script,stdin=json.dumps(dict(url=url,op=op,body=body,token=token)).encode()))
         room=native('/api/conversations',dict(title='QA',members=[key,peer_id]))['id']
         room_path='/api/conversations/'+room
-        def send(label):return native(room_path+'/messages',dict(clientId=label,body='@动态员工 NODE-PROBE '+label))['id']
+        def send(label):return native(room_path+'/messages',dict(clientId=label,body='@'+args['name']+' NODE-PROBE '+label))['id']
         def answer(mid):return [x for x in native(room_path+'/messages') if x.get('quotedMessageId')==mid and x['authorId']==key]
         def expect_one(label,text,who):
             question=native(room_path+'/messages',dict(clientId=label,body=text))['id']
@@ -1070,7 +1075,7 @@ assert hmac.compare_digest(raw,sys.stdin.buffer.read())""",stdin=replacement.enc
             print('PASS upgrade via Server and Node, original fenced, same conversation, no duplicate');return
         scoped('resume',id=key);state('running');print('PASS signed snapshot, private ciphertext, matching source, explicit resume')
     if group25:
-        second=scoped('onboard',**dict(args,name='复核员',role='复核',requestId=secrets.token_hex(16)))['id']
+        second=scoped('onboard',**dict(args,name='小刘' if collab else '复核员',role='复核',requestId=secrets.token_hex(16)))['id']
         cycle();assert len([r for r in scoped('state')['employees'] if r['status']=='running'])==2
         native(room_path+'/members',dict(action='invite',id=second))
         if voice53:
@@ -1083,6 +1088,23 @@ assert hmac.compare_digest(raw,sys.stdin.buffer.read())""",stdin=replacement.enc
                     time.sleep(.6)
                 assert parts==['已经发了。','明天再跟。'],(group,parts)
                 print('PASS two native message rows, same quote, plain chat', 'group' if group else 'DM');cycle()
+        if collab:
+            def team_turn(label,request,expected):
+                origin=native(room_path+'/messages',dict(clientId=label,body='@'+key+' '+request))['id']
+                for _ in range(45):
+                    messages=native(room_path+'/messages');posts=[x for x in messages if x.get('quotedMessageId')==origin]
+                    if len(posts)>=len(expected):break
+                    time.sleep(.5)
+                assert [x['authorId'] for x in posts]==expected,(label,[(x['authorId']==key,x['body'][:58]) for x in posts])
+                time.sleep(2);later=native(room_path+'/messages')
+                assert len([x for x in later if x.get('quotedMessageId')==origin])==len(expected)
+                assert not any(x.get('quotedMessageId') in {p['id'] for p in posts} for x in later)
+                if len(expected)==2:assert posts[1]['body']=='小黄，核对过了，订单是 37 件。',posts[1]['body']
+                print('PASS native collaboration',label,len(posts));cycle()
+            team_turn('ask-liu','ASK-LIU 订单 37 件，请找同事核对',[key,second])
+            team_turn('comma-liu','ASK-LIU 订单 37 件，逗号点名',[key,second])
+            team_turn('mention-only','PASSIVE-LIU 上次谁处理的',[key])
+            team_turn('ask-liu-again','ASK-LIU 订单 37 件，再查一次',[key,second])
         if voice54:
             chosen=max(key,second)
             expect_one('follow-start','@'+chosen+' NODE-PROBE 查一下',chosen)
@@ -1126,7 +1148,7 @@ assert hmac.compare_digest(raw,sys.stdin.buffer.read())""",stdin=replacement.enc
             print('PASS real two-worker broadcast, repeated mention, other worker and multi-mention',list(map(len,observed.values())))
             cycle()
         general=expect_one('team','帮我汇总 NODE-PROBE',min(key,second))
-        named=expect_one('named','@复核员 NODE-PROBE 怎么样？',second)
+        named=expect_one('named',('@小刘' if collab else '@复核员')+' NODE-PROBE 怎么样？',second)
         time.sleep(3);rows=native(room_path+'/messages')
         assert all(sum(x.get('quotedMessageId')==mid for x in rows)==1 for mid in (general,named))
         replies={x['id'] for x in rows if x['authorId'] in (key,second)}

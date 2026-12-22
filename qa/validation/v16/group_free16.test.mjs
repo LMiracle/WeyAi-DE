@@ -49,3 +49,10 @@ for(const who of ['a','b'])for(const text of ['@all 通知','@所有人 通知',
 assert.equal(open('a','@a @h 通知').action,'work');assert.equal(open('b','@a @h 通知').action,'yield');
 assert.equal(open('a','@all 通知','b').action,'yield');assert.equal(open('a','@allison 通知').action,'yield');
 console.log('PASS room broadcast and multiple recipients');
+
+const colleague=(text,who='b',employees=config.employees)=>groupDecision({employeeId:who,config:{...config,employees},room,event:{orgId:'o',groupId:'g',kind:'text',authorId:'h',text}},{colleague:'a',openRoom:true,namedMentions:true});
+for(const text of ['我这边看完了，小张，帮我核对订单','小张，帮我核对订单','小张你怎么看？','小张','@小张 看一下','我先整理。小张，麻烦确认一下','小张在吗？'])assert.equal(colleague(text).action,'work',text);
+for(const text of ['我听说，小张昨天说过了','他说：“行，小张，核对一下。”','小张负责的订单已核对','小张昨天说过了','小张的报告不错','小张已经处理了','昨天找了小张','“小张，确认一下”','@all 开会','小陈，帮我看看','大家看看','小张三，核对一下'])assert.equal(colleague(text).action,'yield',text);
+assert.equal(colleague('小张，帮我看看','b',[...config.employees,{id:'a',aliases:['小张']}]).action,'yield');
+assert.equal(colleague('小张，帮我看看','a').action,'yield');
+console.log('PASS colleague name, direct invitation, self and passive mention suppression');

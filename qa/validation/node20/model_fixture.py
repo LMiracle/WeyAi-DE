@@ -27,6 +27,13 @@ class Fixture(BaseHTTPRequestHandler):
                 time.sleep(45)
             if 'BURST-B' in str(body['messages'][-1]):text='BURST-OK' if 'BURST-A' in str(body['messages'][-1]) else 'BURST-LOST'
             if 'VOICE53-CHECK' in str(body['messages'][-1]):text='## **进展**\n\n- 已经发了。\n\n- 明天再跟。'
+            # The SDK may append a system reminder as a user row. Only recognize QA markers in the latest real turn.
+            last=next((str(m) for m in reversed(body['messages']) if m.get('role')=='user' and any(k in str(m) for k in ('ASK-LIU','PASSIVE-LIU','NODE-PROBE','VOICE53-CHECK','BURST-'))),'')
+            if 'ASK-LIU' in last:
+                text='我先看了一下。\n\n小刘，帮我核对一下这个订单。' if '再查一次' in last else '小刘，帮我核对一下这个订单。'
+                if '逗号点名' in last:text='我这边看过了，小刘，帮我核对一下这个订单。'
+                if '同事的公开回复' in last and '37' in last and '帮我核对一下' in last:text='小黄，核对过了，订单是 37 件。'
+            elif 'PASSIVE-LIU' in last:text='小刘昨天处理过了。'
             message=dict(role='assistant',content=text)
             if body.get('stream'):
                 head=dict(id='chatcmpl-node20',model=model,object='chat.completion.chunk',created=1)

@@ -14,6 +14,27 @@ export function groupDecision({employeeId,config,room,event},detail={}) {
   const emps=config.employees.filter(p=>id(p.id) && members.get(p.id)==='agent' && Array.isArray(p.aliases));
   if(new Set(emps.map(p=>p.id)).size!==emps.length || !emps.some(p=>p.id===employeeId)) return yieldTurn;
   const text=event.text;
+  // Only the authenticated IM handoff carries this field. No fallback election for agent text.
+  if(detail.colleague){
+    if(!detail.openRoom||members.get(detail.colleague)!=='agent'||employeeId===detail.colleague||detail.mentionsOnly)return yieldTurn;
+    const calls=new Set();
+    // Strip quoted speech before splitting, so a comma inside a quote cannot create a call.
+    const spoken=text.replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|`[^`]*`/gu,'…');
+    if(/[“”「」『』"`]/u.test(spoken))return yieldTurn;
+    for(const piece of spoken.split(/[，,。！？!?；;\n]/u)){
+      const clause=piece.trim().replace(/^(?:请|麻烦|有请|辛苦)\s*/u,'');
+      if(!clause||/[“”「」『』"`]/u.test(clause))continue;
+      const bare=clause.replace(/^[@＠]/u,'');
+      const names=emps.flatMap(p=>[p.aliases[0],...(bare!==clause?[p.id]:[])].filter(n=>n&&bare.startsWith(n)).map(n=>({id:p.id,n})));
+      if(!names.length)continue;
+      const longest=Math.max(...names.map(x=>x.n.length));
+      const suffix=bare.slice(longest);
+      if(/^负责的/u.test(suffix))continue;
+      if(suffix&&!/^[\s,，:：、]|^(?:请|帮|麻烦|你|在吗|在不在|能否|可以|辛苦|说说|看看|核对|确认|查一|整理|汇总|复核|给我|来一|补充|接着|负责)/u.test(suffix))continue;
+      for(const x of names)if(x.n.length===longest)calls.add(x.id);
+    }
+    return calls.size===1&&calls.has(employeeId)?{action:'work',text}:yieldTurn;
+  }
   if(!detail.openRoom&&/[“”「」『』"`]/u.test(text)) return yieldTurn; // quoted statements aren't address syntax
   // A human authorizes a single choice from this room's approved roster.
   if(/^自主协作[：:]/u.test(text)) {

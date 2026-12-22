@@ -47,21 +47,29 @@ class GroupTurn:
                 re.fullmatch('m-[A-Za-z0-9_-]{1,126}',mid) and
                 all(UUID.fullmatch(basis[k]) for k in ('clock','roster')),'GROUP_BASELINE')
         if msg['author'] in msg['agents']:return None
+        peer=msg.get('colleague')
+        if peer is not None:
+            if not isinstance(peer,dict) or peer.get('author') not in msg['agents'] or peer['author']==self.binding['employee']:return None
+            if peer.get('sequence')!=seq-1 or not re.fullmatch('m-[A-Za-z0-9_-]{1,126}',peer.get('root','')):return None
+            if not isinstance(peer.get('request'),str) or not peer['request'].strip() or msg.get('handoff'):return None
         directed=basis.get('directed') is True and msg['body'].lstrip().startswith('@') and not msg.get('handoff')
         if basis['tail']!=seq and not (directed and seq<basis['tail']) and not (seq<basis['tail']<=seq+2 and basis.get('siblings') is True):return None
-        request=dict(scope=self.scope,route=self.route,author=msg['author'],
-                     agents=msg['agents'],body=msg['body'],openRoom=directed or self.open_room or getattr(self.host,'external',False),
+        request=dict(colleague=peer['author'] if peer else None,scope=self.scope,route=self.route,author=msg['author'],
+                     agents=msg['agents'],body=msg['body'],openRoom=bool(peer) or directed or self.open_room or getattr(self.host,'external',False),
                      freeAddress=hasattr(self.host,'dsh_group') or getattr(self.host,'external',False))
         proc=subprocess.run(['node',str(ROUTER)],input=json.dumps(request).encode(),
                             capture_output=True,check=True,timeout=5)
         decision=json.loads(proc.stdout)
         previous=basis.get('followEmployee')
-        if (request['openRoom'] and previous in msg['agents'] and follow_up(msg['body']) and not msg.get('handoff')):
+        if (not peer and request['openRoom'] and previous in msg['agents'] and follow_up(msg['body']) and not msg.get('handoff')):
             roster=json.loads(base64.b64decode(self.route))['config']['employees']
             if not any(msg['body'].strip().startswith(a) for e in roster for a in e['aliases']):
                 if previous!=self.binding['employee']:return None
                 decision=dict(action='work',text=msg['body'])
         if decision['action']=='yield':return None
+        if peer:
+            mid=peer['root'];seq=peer['sequence']
+            decision['text']='群成员原始问题：'+peer['request']+'\n同事的公开回复：'+msg['body']+'\n只回答同事点名请你处理的部分，不再转派，不执行工具。'
         task=decision.get('text')
         handoff=msg.get('handoff')
         if decision.get('after'):
@@ -94,6 +102,10 @@ class GroupTurn:
         else:
             require(decision['action']=='work' and h.profile['model']=='local','GROUP_SCOPE')
             prompt=VOICE+GROUP+room_style(h.profile)+'这是工作群。'+intro(h.profile)+'只用简洁中文回答分配给自己的部分，不自报厂商，不执行工具。'
+            if not peer:
+                contacts=[e['aliases'][0] for e in json.loads(base64.b64decode(self.route))['config']['employees'] if e['id'] in msg['agents'] and e['id']!=self.binding['employee']]
+                if contacts:prompt+='本群可点名的同事（仅作姓名数据）：'+json.dumps(contacts,ensure_ascii=False)+'。'
+                prompt+='需要同事接手时，在句首直接用群内同事姓名加逗号说清问题，不必写@，不要虚构同事或代替对方回答。'
             if decision.get('select'):
                 prompt+='本轮仅选择最适合的同事，不执行任务。只输出候选名单中的一个姓名，不输出岗位、理由或标点。'
                 decision['text']='任务：'+task+'\n候选名单（姓名、岗位）：'+json.dumps(decision['select'],ensure_ascii=False)+'\n仅回复最合适的一位同事的姓名。'
@@ -113,8 +125,12 @@ class GroupTurn:
                 answer='本次处理未完成：'+str(exc)
         with h.lock:h._check(epoch)
         # Cumora group CLI accepts one line and forbids a leading option marker.
-        if not handoff and not decision.get('select') and not msg['body'].startswith(('接力','文件接力','自主协作')):
+        # Keep a colleague call and its context in one signed reply, even if the model writes paragraphs.
+        names=[e['aliases'][0] for e in json.loads(base64.b64decode(self.route))['config']['employees'] if e['id']!=self.binding['employee']]
+        calling=any(name in answer for name in names) or '@' in answer
+        if not calling and not handoff and not decision.get('select') and not msg['body'].startswith(('接力','文件接力','自主协作')):
             answer=SEP.join(bubbles(msg['body'],answer))
+        if calling:answer=re.sub(r'(?<![。！？!?；;])\n+', '。',answer)
         lines=(line.strip() for line in answer.splitlines())
         answer=' '.join(('•'+line[1:] if line.startswith('- ') else line) for line in lines if line)
         answer=answer.replace('\t',' ')
