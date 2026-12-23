@@ -62,6 +62,10 @@ async function run(){
     assert.deepEqual(Object.keys(body).sort(),['id','requestId','tenantId','version']);assert.equal(body.tenantId,'a');assert.equal(body.id,'same');assert.equal(body.version,'rc3');assert.match(body.requestId,/^[0-9a-f]{32}$/);
     worker.upgradeCheck={taskId:'check1',version:'rc3',status:'pending'};return route.fulfill({json:{taskId:'check1'}});
    }
+   if(url.pathname==='/api/migrationPreflight'){
+    assert.deepEqual(body,{id:'same',targetNode:'third',tenantId:'a'});
+    return route.fulfill({json:{sourceNode:'src',targetNode:'third',imageId:'sha256:'+'a'.repeat(64)}});
+   }
    if(url.pathname==='/api/nodeMigrate'){
     posts.push(body);
     if(fail)return route.fulfill({status:503,json:{error:'PRIVATE_DETAIL'}});
@@ -94,6 +98,7 @@ async function run(){
   worker.upgrade=null;console.log('PASS upgrade confirmation, pending lock and receipt');
   console.log('PASS paused snapshot confirmation, scoped request, resume lock, receipt');
   Object.assign(worker,{snapshot:null,status:'running',runtimeStatus:'running',taskStage:'running',workerImage:null,upgradeVersions:[],upgradeCheck:null});await poll();console.log('PASS scoped image check, pending lock, ready not upgraded');
+  await card.getByText(/手动暂停或撤权.*不会补执行/).waitFor();
   await button('撤销模型授权').click();await button('重试撤权').waitFor();
   assert.equal(await button('暂停').count(),0);
   Object.assign(worker,{status:'paused',runtimeStatus:'paused',modelGrant:'revoked'});await poll();
@@ -125,6 +130,9 @@ async function run(){
   available=nodes;await poll();assert.equal(await migrate.count(),1);
   assert.deepEqual(await target.locator('option').evaluateAll(os=>os.map(o=>o.value).filter(Boolean)),['dst','third']);
   await target.selectOption('third');await poll();assert.equal(await target.inputValue(),'third');
+  await button('迁移预检').click();await card.getByText(/控制端预检通过.*第三机房.*未暂停员工/).waitFor();
+  assert.equal(posts.length,0);await target.selectOption('dst');assert.equal(await card.getByText(/控制端预检通过/).count(),0);
+  await target.selectOption('third');console.log('PASS preflight tenant, no pause, changed target clears result');
   let message;
   page.once('dialog',d=>{message=d.message();return d.dismiss()});await migrate.click();
   assert.match(message,/甲员工.*源机房.*第三机房/s);assert.equal(posts.length,0);
@@ -136,7 +144,8 @@ async function run(){
    assert((await card.innerText()).includes(label),stage);assert.equal(await card.locator('button:enabled').count(),stage==='copying'?1:0);
    if(stage==='failed')assert.match(await card.innerText(),/COPY_FAILED/);
   }
-  worker.migration={...worker.migration,stage:'copying',stalled:true,errorCode:'UPLOAD_TIMEOUT'};await poll();
+  worker.migration={...worker.migration,stage:'copying',stalled:true,errorCode:'UPLOAD_TIMEOUT',transfer:{phase:'upload',received:3,servedThrough:0,total:null}};await poll();
+  assert.match(await card.innerText(),/服务端已接收 3 个分片/);
   assert.match(await card.innerText(),/源节点上传超时/);assert.equal(await card.locator('button:enabled').count(),1);
   worker.migration={...worker.migration,stalled:false,errorCode:''};await poll();
   assert.doesNotMatch(await card.innerText(),/上传超时/);

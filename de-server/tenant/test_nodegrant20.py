@@ -114,6 +114,28 @@ class Grant(unittest.TestCase):
         self.assertEqual(gov.public('t',emp)['kbRevision'],1)
         self.assertFalse(gov.busy('t',emp))
 
+    def test_migration_reseal(self):
+        target='b'*32
+        for node,role in [(self.node,'agent'),(target,'other')]:
+            (self.home/(node+'.pub')).write_bytes(subprocess.check_output([*self.cmd[role],'public'],input=b'{}'))
+        emp=self.onboard()['id'];provider=self.p.provider
+        with self.p.fleet.transaction() as db:db.execute("UPDATE slots SET status='running' WHERE tenant='t' AND id=?",(emp,))
+        slot=self.p.fleet.get('t',emp);original=slot['profile'].copy()
+        dest,packet=provider.migration_packet('t',emp,target)
+        self.assertNotEqual(packet,self.sent[0]['sealedGrant']);self.assertNotIn(self.secret,json.dumps(packet))
+        self.assertEqual(self.p.fleet.get('t',emp)['profile'],original)
+        self.assertEqual(dest,(self.home/(target+'.pub')).read_text().strip())
+        for role in ('other','agent','server'):
+            result=subprocess.run([*self.cmd[role],'open'],input=json.dumps(dict(scope=['t',emp,'gpt-6.2-sol',self.url],packet=packet)).encode(),capture_output=True)
+            if role=='other':self.assertTrue(result.stdout.decode()==self.secret)
+            else:self.assertNotEqual(result.returncode,0);self.assertFalse(result.stdout)
+        with self.assertRaises(ValueError):provider.migration_packet('foreign',emp,target)
+        with self.assertRaises(ValueError):provider.migration_packet('t',emp,self.node)
+        (self.home/(target+'.pub')).write_bytes((self.home/(self.node+'.pub')).read_bytes())
+        with self.assertRaisesRegex(ValueError,'NODE_KEY_REUSE'):provider.migration_packet('t',emp,target)
+        with self.p.fleet.transaction() as db:db.execute("UPDATE slots SET modelGrant='revoked' WHERE id=?",(emp,))
+        with self.assertRaisesRegex(ValueError,'FORBIDDEN'):provider.migration_packet('t',emp,target)
+
     def test_delivery(self):
         path=self.home/(self.node+'.pub')
         path.write_bytes(subprocess.check_output([*self.cmd['agent'],'public'],input=b'{}'))

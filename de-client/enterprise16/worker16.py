@@ -1230,12 +1230,22 @@ class Worker:
                     require(until>time.time(),'EXPIRED')
                     if self.meta['boot']['expires'] is None:
                         self.renew_runtime(resuming=True)
+                    changes={}
                     if op=='restore':
                         tail=self.meta['cursor'];require(self.peer.tail()>=tail,'CURSOR_DRIFT')
                     else:
-                        tail = self.peer.tail(); self.direct.skip()
+                        # Only manual resume skips pending commands across all joined rooms.
+                        tail=self.peer.tail()
+                        joined={}
+                        for seat in getattr(self.peer,'joined',[]):
+                            room=identifier(seat['room']);end=seat['tail']
+                            require(type(end) is int and end>=self.meta.get('joinedCursors',{}).get(room,0)
+                                    and room not in joined,'CURSOR_DRIFT')
+                            joined[room]=end
+                        changes['joinedCursors']=joined
+                        self.direct.skip()
                     self.host.resume(until)
-                    self.save(status='running',cursor=tail)
+                    self.save(status='running',cursor=tail,**changes)
                 elif op=='retire':
                     self.host.pause(); self.save(status='paused')
                     self.host.bridge.close(); self.host.remove_workspace()

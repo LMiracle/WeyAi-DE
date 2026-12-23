@@ -7,6 +7,16 @@ from fleet16 import Fleet
 from servers44 import Servers
 
 class ServerTest(unittest.TestCase):
+    def test_preparation_is_not_placement(self):
+        from nodes20 import now
+        nid='e'*32
+        with self.org._tx(True) as db:
+            db.execute("INSERT INTO nodes20(tenant,id,name,token_hash,expires,seq,seen,report) VALUES(?,?,?,?,?,?,?,?)",('platform',nid,'qa','test',now()+60,3,now(),json.dumps(dict(dockerStatus='running',migrationImage=True,imageMissing=True))))
+            db.execute("INSERT INTO server_jobs44(id,node,stage) VALUES('qa',?,'ready')",(nid,))
+        self.assertFalse(self.servers.admitted(nid))
+        self.assertTrue(self.servers.admitted(nid,prepare=True))
+        with self.org._tx(True) as db:db.execute("UPDATE server_jobs44 SET stage='waiting' WHERE node=?",(nid,))
+        self.assertFalse(self.servers.admitted(nid,prepare=True))
     def setUp(self):
         self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.org=Org(self.root/'org.sqlite','qa-platform');self.nodes=Registry(self.org)

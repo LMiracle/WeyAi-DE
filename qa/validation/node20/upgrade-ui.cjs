@@ -13,6 +13,15 @@ const pin=crypto.createHash('sha256').update(cert.publicKey.export({type:'spki',
   const {owner,name,role,modelName,nodeId}=input.args
   const card=page.locator('#employees article').filter({hasText:name})
   const button=label=>card.getByRole('button',{name:label,exact:true})
+  if(['retention','preview'].includes(input.step)){
+   const save=input.step==='retention',panel=card.locator('details').filter({has:page.locator('summary').filter({hasText:/^备份保留/})})
+   await panel.locator('summary').click()
+   if(save){await panel.getByLabel(/保留天数/).fill('7');await panel.getByLabel('最少保留份数').fill('2')}
+   else assert.equal(await panel.getByLabel(/保留天数/).inputValue(),'7')
+   const [res]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/'+(save?'retentionSave':'retentionPreview'))),button(save?'保存保留策略':'清理预览').click()]);assert.equal(res.status(),200)
+   if(save)await panel.locator('summary').filter({hasText:'7 天'}).waitFor();else await panel.getByText(/共 2 份，符合清理条件 0 份，未删除/).waitFor()
+   console.log(JSON.stringify(await res.json()));return
+  }
   if(['schedule','disable'].includes(input.step)){
    const enable=input.step==='schedule',plan=card.locator('details').filter({has:page.locator('summary').filter({hasText:/^定时备份 ·/})})
    await plan.locator('summary').click();const cb=plan.getByLabel('启用计划');assert.equal(await cb.isChecked(),!enable)

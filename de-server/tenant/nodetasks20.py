@@ -120,12 +120,62 @@ class Tasks:
             db.execute("""CREATE TABLE IF NOT EXISTS copy_progress23(
                 task TEXT PRIMARY KEY REFERENCES nodetasks20(id),highest INTEGER NOT NULL,advanced INTEGER NOT NULL)""")
 
-    def copy_progress(self,t,e,mid):
+    def prepare_recipient(self,r,image,grant,*,migration=None):
+        t,e,node=r['tenant'],r['employee'],r['target']
+        with self.org._tx(True) as db:
+            current=_execution_node(db,t,node)
+            report=json.loads(db.execute('SELECT report FROM nodes20 WHERE id=?',(node,)).fetchone()[0] or '{}')
+            check(report.get('grantProbe') is True,'NODE_UPGRADE_REQUIRED')
+            check(current['seen'] and 0<=nodes20.now()-current['seen']<nodes20.OFFLINE_AFTER,'NODE_OFFLINE')
+            check(db.execute('SELECT 1 FROM node_assignments20 WHERE tenant=? AND employee=? AND node=? AND assignment=? AND image=?',
+                (t,e,r['source'],r['assignment'],image)).fetchone(),'ASSIGNMENT_MISMATCH')
+            if migration:
+                existing=db.execute("SELECT id,node,assignment,employee,image,op FROM nodetasks20 WHERE tenant=? AND request_id=?",(t,'verify-move:'+migration)).fetchone()
+                if existing:
+                    check(tuple(existing)[1:]==(node,r['assignment'],e,image,'grantProbe'),'REQUEST_CONFLICT')
+                    return existing['id']
+            check(not db.execute("SELECT 1 FROM nodetasks20 WHERE tenant=? AND employee=? AND op='grantProbe' AND status='pending'",(t,e)).fetchone(),'NODE_BUSY')
+            tid=secrets.token_hex(16);key=_key()
+            identity=(tid,t,node,e,r['assignment'],image,'grantProbe','verify-move:'+migration if migration else 'verify:'+tid)
+            db.execute("""INSERT INTO nodetasks20(id,tenant,node,employee,assignment,image,op,request_id,fingerprint,sealed)
+                VALUES(?,?,?,?,?,?,?,?,?,?)""",(*identity,hmac.digest(key,_json(identity),'sha256'),_crypt('seal',key,identity,_json(grant))))
+            return tid
+
+    def recipient_result(self,t,e,node,assignment,tid):
         with self.org._tx() as db:
-            rows=db.execute("""SELECT q.op,q.status,p.advanced FROM nodetasks20 q LEFT JOIN copy_progress23 p ON p.task=q.id
+            _execution_node(db,t,node)
+            row=db.execute("SELECT status,error FROM nodetasks20 WHERE tenant=? AND employee=? AND node=? AND assignment=? AND id=? AND op='grantProbe'",(t,e,node,assignment,tid)).fetchone()
+            check(row,'NOT_FOUND')
+            return dict(status=row['status'],error=row['error'],canMove=False)
+
+    def prepare_migration_image(self,r,image):
+        t,e,node=r['tenant'],r['employee'],r['target'];request='prepare-image:'+r['id']
+        with self.org._tx(True) as db:
+            current=_execution_node(db,t,node)
+            report=json.loads(db.execute('SELECT report FROM nodes20 WHERE id=?',(node,)).fetchone()[0] or '{}')
+            check(report.get('migrationImage') is True,'NODE_UPGRADE_REQUIRED')
+            check(current['seen'] and 0<=nodes20.now()-current['seen']<nodes20.OFFLINE_AFTER,'NODE_OFFLINE')
+            check(db.execute('SELECT 1 FROM node_assignments20 WHERE tenant=? AND employee=? AND node=? AND assignment=? AND image=?',
+                (t,e,r['source'],r['assignment'],image)).fetchone(),'ASSIGNMENT_MISMATCH')
+            row=db.execute('SELECT * FROM nodetasks20 WHERE tenant=? AND request_id=?',(t,request)).fetchone()
+            if row:
+                check((row['node'],row['op'],row['employee'],row['image'],row['assignment'])==(node,'migrationImage',e,image,r['assignment']),'REQUEST_CONFLICT')
+                return row['id']
+            tid=secrets.token_hex(16);identity=(t,node,e,r['assignment'],image,'migrationImage',request)
+            db.execute('INSERT INTO nodetasks20(id,tenant,node,employee,assignment,image,op,request_id,fingerprint) VALUES(?,?,?,?,?,?,?,?,?)',
+                       (tid,*identity,hashlib.sha256(_json(identity)).digest()))
+            return tid
+
+    def copy_progress(self,t,e,mid):
+        # High-water marks are zero-based. A repeated request must not advance progress.
+        with self.org._tx() as db:
+            rows=db.execute("""SELECT q.op,q.status,p.advanced,p.highest FROM nodetasks20 q LEFT JOIN copy_progress23 p ON p.task=q.id
                 WHERE q.tenant=? AND q.employee=? AND q.request_id IN (?,?)""",(t,e,'export:'+mid,'import:'+mid)).fetchall()
-            return (any(r['op']=='export' and r['status']=='exported' for r in rows),
-                    max((r['advanced'] or 0 for r in rows),default=0))
+        counts={r['op']:r['highest']+1 for r in rows if r['highest'] is not None}
+        downloading=any(r['op']=='export' and r['status']=='exported' for r in rows)
+        received=counts.get('export',0)
+        return dict(phase='download' if downloading else 'upload',received=received,
+                    servedThrough=counts.get('import',0),total=received if downloading else None),max((r['advanced'] or 0 for r in rows),default=0)
 
     def issued_epoch(self,r,image):
         with self.org._tx() as db:
@@ -164,7 +214,7 @@ class Tasks:
                 (dst,t,e,r['assignment'],r['source'],dst)).rowcount==1,'STATE_MISMATCH')
             return job
 
-    def restore_source(self,r,image):
+    def restore_migration_source(self,r,image):
         t,e,mid,node=r['tenant'],r['employee'],r['id'],r['source']
         with self.org._tx(True) as db:
             _node(db,t,node)
@@ -177,15 +227,17 @@ class Tasks:
             check(not db.execute('SELECT 1 FROM nodetasks20 WHERE tenant=? AND request_id=?',(t,'takeover:'+mid)).fetchone(),'TOO_LATE')
             imp=db.execute('SELECT * FROM nodetasks20 WHERE tenant=? AND request_id=?',(t,'import:'+mid)).fetchone()
             if imp and imp['delivered']:
-                check(r['stage'] in ('copying','isolating') and imp['status'] in ('pending','cancelled') and
+                rejected=(imp['status']=='failed' and imp['error']=='TARGET_GRANT_INVALID' and
+                          bool(imp['container']) and 'binding' in r.keys() and bool(r['binding']))
+                check(r['stage'] in ('copying','isolating') and (rejected or imp['status'] in ('pending','cancelled')) and
                       (imp['op'],imp['node'],imp['employee'],imp['assignment'],imp['image'])==('import',r['target'],e,r['assignment'],image),'TOO_LATE')
                 fence=db.execute('SELECT * FROM nodetasks20 WHERE tenant=? AND request_id=?',(t,'isolate:'+mid)).fetchone()
                 if not fence:
                     _node(db,t,r['target'])
-                    check(imp['status']=='pending','STATE_MISMATCH')
+                    check(rejected or imp['status']=='pending','STATE_MISMATCH')
                     # Cancel further downloads atomically with the isolation request. The node's
                     # exclusive session lock serializes the inspection after any in-flight import.
-                    db.execute("UPDATE nodetasks20 SET status='cancelled',sealed=NULL WHERE id=?",(imp['id'],))
+                    db.execute("UPDATE nodetasks20 SET status='cancelled',sealed=NULL WHERE id=? AND status='pending'",(imp['id'],))
                     db.execute('DELETE FROM copy_chunks23 WHERE tenant=? AND migration=?',(t,mid))
                     identity=(secrets.token_hex(16),t,r['target'],e,r['assignment'],image,'isolate','isolate:'+mid)
                     key=_key();payload=_json(dict(importId=imp['id'],migrationId=mid))
@@ -195,7 +247,7 @@ class Tasks:
                 check((fence['node'],fence['employee'],fence['assignment'],fence['image'],fence['op'])==
                       (r['target'],e,r['assignment'],image,'isolate'),'STATE_MISMATCH')
                 if fence['status']=='pending':return None
-                if fence['status']!='isolated' or fence['error']:return fence
+                if fence['status']!='isolated' or fence['error'] or (rejected and fence['container']!=imp['container']):return fence
             elif imp:check(imp['status'] in ('blocked','pending'),'TOO_LATE')
             db.execute("UPDATE nodetasks20 SET status='cancelled',sealed=NULL WHERE tenant=? AND request_id IN (?,?) AND status IN ('pending','blocked')",
                 (t,'export:'+mid,'import:'+mid))
@@ -214,8 +266,9 @@ class Tasks:
             if db.execute('SELECT 1 FROM nodetasks20 WHERE tenant=? AND request_id=?',(t,'isolate:'+mid)).fetchone():return 'isolating'
             check(src!=dst,'FORBIDDEN')
             for node in (src,dst):_node(db,t,node)
-            old=db.execute("SELECT status FROM nodetasks20 WHERE tenant=? AND request_id=?",(t,'import:'+mid)).fetchone()
+            old=db.execute("SELECT status,error FROM nodetasks20 WHERE tenant=? AND request_id=?",(t,'import:'+mid)).fetchone()
             if old:
+                if old['status']=='failed' and old['error']=='TARGET_GRANT_INVALID' and 'binding' in r.keys() and r['binding']:return 'grantRejected'
                 return {'verified':'verified','failed':'unknown'}.get(old['status'],'copying')
             check(db.execute("""SELECT 1 FROM nodetasks20 WHERE tenant=? AND employee=? AND node=? AND assignment=?
                 AND image=? AND request_id=? AND status='stopped' AND container=? AND op='freeze'""",
@@ -223,7 +276,8 @@ class Tasks:
             key=_key();secret=secrets.token_hex(32)
             for op,node,status in [('export',src,'pending'),('import',dst,'blocked')]:
                 task=secrets.token_hex(16);identity=(task,t,node,e,r['assignment'],image,op,op+':'+mid)
-                payload=_json(dict(source=src,target=dst,migrationId=mid,containerId=r['container'],key=secret))
+                extra=json.loads(r['binding']) if op=='import' and 'binding' in r.keys() and r['binding'] else {}
+                payload=_json(dict(source=src,target=dst,migrationId=mid,containerId=r['container'],key=secret,**extra))
                 db.execute("""INSERT INTO nodetasks20(id,tenant,node,employee,assignment,image,op,request_id,fingerprint,sealed,status)
                     VALUES(?,?,?,?,?,?,?,?,?,?,?)""",(*identity,hmac.digest(key,_json(identity),'sha256'),_crypt('seal',key,identity,payload),status))
             return 'copying'
@@ -408,7 +462,7 @@ class Tasks:
                 AND s.task=?""",(tenant,employee,node,assignment,source)).fetchone()
             check(row,'NOT_FOUND');check(row['source']==image,'VERSION_CONFLICT')
 
-    def snapshot_history(self,tenant,employee):
+    def snapshot_history(self,tenant,employee,*,all_rows=False):
         # A signed creation receipt is not proof that the file still exists or can be restored.
         with self.org._tx() as db:
             rows=db.execute("""SELECT s.task AS taskId,s.source,s.target,s.received,
@@ -416,7 +470,7 @@ class Tasks:
                 LEFT JOIN snapshot_checks53 c ON c.rowid=(SELECT max(x.rowid) FROM snapshot_checks53 x WHERE x.snapshot=s.task)
                 LEFT JOIN nodetasks20 q ON q.id=c.task
                 JOIN tenants t ON t.org=s.tenant AND t.enabled=1 WHERE s.tenant=? AND s.employee=?
-                ORDER BY s.received DESC,s.rowid DESC LIMIT 20""",(tenant,employee)).fetchall()
+                ORDER BY s.received DESC,s.rowid DESC LIMIT ?""",(tenant,employee,-1 if all_rows else 20)).fetchall()
         return [dict(row) for row in rows]
 
     def upgrade_pending(self,node):
@@ -441,11 +495,14 @@ class Tasks:
         import stat
         index=body['index'];check(type(index) is int and 0<=index<1024)
         row=db.execute("""SELECT * FROM nodetasks20 WHERE id=? AND node=? AND delivered=1
-            AND status='pending' AND op='upgradeCheck'""",(body['taskId'],node)).fetchone()
+            AND status='pending' AND op IN ('upgradeCheck','migrationImage')""",(body['taskId'],node)).fetchone()
         check(row,'FORBIDDEN');_execution_node(db,row['tenant'],node)
         identity=tuple(row[k] for k in ('id','tenant','node','employee','assignment','image','op','request_id'))
-        target=json.loads(_crypt('open',_key(),identity,row['sealed']))['target']
-        check(target in json.loads(os.getenv('DE_WORKER_CATALOG','{}')).values(),'VERSION_DENIED')
+        if row['op']=='migrationImage':
+            target=row['image'];check(target==os.getenv('DE_NODE_IMAGE'),'VERSION_DENIED')
+        else:
+            target=json.loads(_crypt('open',_key(),identity,row['sealed']))['target']
+            check(target in json.loads(os.getenv('DE_WORKER_CATALOG','{}')).values(),'VERSION_DENIED')
         root=Path(os.getenv('DE_IMAGE_STORE',''));check(root.is_absolute(),'TARGET_MISSING')
         block=4<<20
         try:
@@ -529,7 +586,7 @@ class Tasks:
         _execution_node(db,tenant,node)
         task = dict(taskId=row['id'], employeeId=row['employee'], assignmentId=row['assignment'],
                     imageId=row['image'], op=row['op'])
-        if row['op'] in ('activate','freeze','export','import','takeover','restore','isolate','replaceKey','kbPolicy','upgradeCheck','upgradeSnapshot','upgradeApply','snapshotVerify','manualBackup','restoreStage','restoreAudit','restoreMerge','restoreSwitch','restoreInspect'):
+        if row['op'] in ('grantProbe','activate','freeze','export','import','takeover','restore','isolate','replaceKey','kbPolicy','upgradeCheck','upgradeSnapshot','upgradeApply','snapshotVerify','manualBackup','restoreStage','restoreAudit','restoreMerge','restoreSwitch','restoreInspect'):
             identity = (row['id'], tenant, node, row['employee'], row['assignment'], row['image'],
                         row['op'], row['request_id'])
             check(type(row['sealed']) is bytes, 'STORAGE_ERROR')
@@ -542,7 +599,7 @@ class Tasks:
     def _receipt(db, tenant, node, body):
         status, cid, code = body['status'], body['containerId'], body['errorCode']
         check(status in ('running', 'paused', 'idle', 'failed', 'stopped','exported','verified','isolated','ready','snapshotted','upgraded'))
-        check(re.fullmatch('[0-9a-fA-F]{64}', cid) or (status in ('failed','isolated') and not cid))
+        check(re.fullmatch('[0-9a-fA-F]{64}', cid) or (status in ('failed','isolated','ready') and not cid))
         check(not code or re.fullmatch('[A-Z][A-Z0-9_]{0,63}', code))
         row = db.execute('''SELECT status,container,error,op,request_id,image,sealed FROM nodetasks20 WHERE tenant=? AND node=?
                             AND id=? AND employee=? AND assignment=? AND delivered=1''',
@@ -551,7 +608,9 @@ class Tasks:
         if row['status'] != 'pending':
             check(tuple(row)[:3] == (status, cid, code), 'RECEIPT_CONFLICT')
             return
-        if row['op']=='upgradeApply':
+        if row['op'] in ('migrationImage','grantProbe'):
+            check(not cid and ((status=='ready' and not code) or (status=='failed' and code)),'STATE_MISMATCH')
+        elif row['op']=='upgradeApply':
             identity=(body['taskId'],tenant,node,body['employeeId'],body['assignmentId'],row['image'],row['op'],row['request_id'])
             packet=json.loads(_crypt('open',_key(),identity,row['sealed']))
             check((status=='upgraded' and not code and cid!=packet['containerId']) or (status=='failed' and code),'STATE_MISMATCH')

@@ -13,11 +13,19 @@ voice53=voice54 or '--voice53' in sys.argv
 mentions53=voice53 or '--mentions53' in sys.argv
 group25=mentions53 or '--group25' in sys.argv
 recover='--migration-recovery' in sys.argv
-resume23='--migration-resume' in sys.argv
-reject='--migration-reject' in sys.argv
-claimed=reject or '--migration-claimed' in sys.argv
-abort23=claimed or '--migration-abort' in sys.argv
-cutover=abort23 or resume23 or recover or '--migration-cutover' in sys.argv
+resume23=sys.argv[1:]==['--rc60-resume'] or '--migration-resume' in sys.argv
+reject=sys.argv[1:]==['--rc60-fence'] or '--migration-reject' in sys.argv
+claimed=sys.argv[1:]==['--rc60-claimed'] or reject or '--migration-claimed' in sys.argv
+bad60=sys.argv[1:]==['--rc60-corrupt']
+miss60=bad60 or sys.argv[1:]==['--rc60-fetch']
+auth7=sys.argv[1:]==['--rc7-auth-restore']
+rotate7=auth7 or os.getenv('DE_RC7_ROTATE')=='1' and sys.argv[1:] in (['--rc60-chat-move'],['--rc60-chat-rollback'])
+continuity60=auth7 or sys.argv[1:] in (['--rc60-chat-move'],['--rc60-chat-rollback'])
+rollback60=sys.argv[1:]==['--rc60-chat-rollback'] or sys.argv[1:]==['--rc60-grant-rollback']
+grant60=continuity60 or rollback60 or sys.argv[1:] in (['--rc60-grant'],['--rc60-grant-move'])
+rc60=grant60 or miss60 or sys.argv[1:] in (['--rc60-abort'],['--rc60-move'],['--rc60-resume'],['--rc60-fence'],['--rc60-claimed'])
+abort23=sys.argv[1:]==['--rc60-abort'] or claimed or '--migration-abort' in sys.argv
+cutover=rc60 or abort23 or resume23 or recover or '--migration-cutover' in sys.argv
 copy23=cutover or '--migration-copy' in sys.argv
 freeze=copy23 or '--migration-freeze' in sys.argv
 migration=freeze or '--migration-pause' in sys.argv
@@ -42,10 +50,13 @@ inspect53=sys.argv[1:]==['--switch53-inspect']
 crash53={'--switch53-inspect':'after','--switch53-before':'before','--switch53-after':'after'}.get(sys.argv[1]) if len(sys.argv)==2 else None
 revoked53=sys.argv[1:]==['--switch53-revoked']
 health53=sys.argv[1:]==['--switch53-health']
-switch53=revoked53 or health53 or bool(crash53) or sys.argv[1:] in (['--switch53'],['--switch53-drift'])
+maint7=sys.argv[1:]==['--rc7-maintenance']
+ops7=maint7 or sys.argv[1:]==['--rc7-ops']
+switch53=ops7 or revoked53 or health53 or bool(crash53) or sys.argv[1:] in (['--switch53'],['--switch53-drift'])
 merge53=switch53 or sys.argv[1:] in (['--merge53'],['--merge53-drift'])
 compare53=merge53 or sys.argv[1:]==['--compare53']
-stage53=compare53 or sys.argv[1:]==['--stage53']
+retention53=sys.argv[1:]==['--retention53']
+stage53=retention53 or compare53 or sys.argv[1:]==['--stage53']
 protect53=stage53 or live53 or sys.argv[1:]==['--protect53']
 restore53=protect53 or sys.argv[1:]==['--restore53']
 schedule53=sys.argv[1:]==['--schedule53']
@@ -60,7 +71,7 @@ monitor44=sys.argv[1:]==['--monitor44']
 auto42=shared52 or monitor44 or scope42 or sys.argv[1:]==['--auto42']
 pool42=auto42 or sys.argv[1:]==['--pool42']
 probe4=pool42 or snap4 or sys.argv[1:]==['--rc4-check']
-server='weyai-de16-server:inspect53' if mentions53 or inspect53 else 'weyai-de16-server:gate53' if switch53 else 'weyai-de16-server:switch53' if switch53 else 'weyai-de16-server:merge53' if merge53 else 'weyai-de16-server:compare53' if compare53 else 'weyai-de16-server:stage53' if stage53 else 'weyai-de16-server:protect53' if protect53 else 'weyai-de16-server:schedule53' if schedule53 else 'weyai-de16-server:manual53' if manual53 else 'weyai-de16-server:rc53' if audit53 else 'weyai-de16-server:rc52' if batch52 else 'weyai-de16-server:rc51' if auto51 else 'weyai-de16-server:console44' if monitor44 else 'weyai-de16-server:pool42' if pool42 else 'weyai-de16-server:rc4apply' if apply4 else 'weyai-de16-server:rc4snap' if snap4 else 'weyai-de16-server:rc4check' if probe4 else 'weyai-de16-server:kb28' if retry28 else 'weyai-de16-server:kb27' if kb27 else 'sha256:8648a6eab10b0342e21e8381b9e134d80b96e8d0e4189aea65c82ced6765eef4' if load25 else 'weyai-de16-server:life25' if life else 'weyai-de16-server:govern24' if '--grant' in sys.argv else 'weyai-de16-server:claim23' if cutover else 'weyai-de16-server:copy23' if copy23 else 'weyai-de16-server:freeze23' if freeze else 'weyai-de16-server:pause23' if migration else 'weyai-de16-server:nodegrant20'
+server='weyai-de16-server:retention53' if retention53 else 'weyai-de16-server:inspect53' if mentions53 or inspect53 else 'weyai-de16-server:gate53' if switch53 else 'weyai-de16-server:switch53' if switch53 else 'weyai-de16-server:merge53' if merge53 else 'weyai-de16-server:compare53' if compare53 else 'weyai-de16-server:stage53' if stage53 else 'weyai-de16-server:protect53' if protect53 else 'weyai-de16-server:schedule53' if schedule53 else 'weyai-de16-server:manual53' if manual53 else 'weyai-de16-server:rc53' if audit53 else 'weyai-de16-server:rc52' if batch52 else 'weyai-de16-server:rc51' if auto51 else 'weyai-de16-server:console44' if monitor44 else 'weyai-de16-server:pool42' if pool42 else 'weyai-de16-server:rc4apply' if apply4 else 'weyai-de16-server:rc4snap' if snap4 else 'weyai-de16-server:rc4check' if probe4 else 'weyai-de16-server:kb28' if retry28 else 'weyai-de16-server:kb27' if kb27 else 'sha256:8648a6eab10b0342e21e8381b9e134d80b96e8d0e4189aea65c82ced6765eef4' if load25 else 'weyai-de16-server:life25' if life else 'weyai-de16-server:govern24' if '--grant' in sys.argv else 'weyai-de16-server:claim23' if cutover else 'weyai-de16-server:copy23' if copy23 else 'weyai-de16-server:freeze23' if freeze else 'weyai-de16-server:pause23' if migration else 'weyai-de16-server:nodegrant20'
 tag='denodeqa-'+secrets.token_hex(8)
 env=dict(os.environ,DE_INTERNAL_TOKEN=secrets.token_hex(32),DE_BOOTSTRAP_TOKEN=secrets.token_hex(32),DE_IM_SIGNING_KEY='')
 password=secrets.token_urlsafe(22)
@@ -87,8 +98,22 @@ def healthy(cid):
 
 def main(home):
     global node_id,dest_id,server
+    bundle=Path(os.environ['DE_RC6_QA_BUNDLE']) if continuity60 and 'DE_RC6_QA_BUNDLE' in os.environ else None
+    bundle7=bool(bundle and os.getenv('DE_RC7_PACKAGE')=='1')
+    binaries=bundle if bundle else ROOT/'dist'
     im_image='weyai-de16-im:transfer23' if cutover else 'weyai-de16-im:large20'
-    if cutover:
+    if rc60 or ops7:
+        import hashlib
+        server='weyai-de16-server:ui60';im_image='weyai-de16-im:collab-local'
+        if bundle:
+            manifest=json.loads((bundle/'images.json').read_bytes())
+            server,im_image=manifest['server'],manifest['im']
+        if maint7:server='weyai-de16-server:pause7'
+        for image,digest in [(server,'ccbced9b501f59d4b2afca688cb407ca696a35f54486b95efa20bfe571a76fa1' if maint7 or bundle7 else '67b88fdd54b438b57c0436110e308a1668c3a2a999261aec8748064bfd58f275'),(im_image,'e93c764058b8c2a9820582378d35650a567658dca1e936e0bf1007674045c5b7')]:
+            assert docker('image','inspect','-f','{{.Id}}',image)=='sha256:'+digest
+        for path,digest in [('rc6/de-node-rollback','95cedb76b2fb68005096ef4763958fd3fec599d8c0712f8a0d67fdbabb4cd6d0'),('node20/runtime-edge',PINS['runtime-edge'])]:
+            assert hashlib.sha256((binaries/path).read_bytes()).hexdigest()==digest
+    elif cutover:
         import hashlib
         for name in ('de-node-claim23','runtime-edge'):
             assert hashlib.sha256((ROOT/'dist/node20'/name).read_bytes()).hexdigest()==PINS[name], name
@@ -103,8 +128,8 @@ def main(home):
             spec=b'FROM weyai-de16-worker:kb27\nCOPY --chown=10001:10001 . /\nENTRYPOINT ["/usr/bin/python3","-B","/fixture.py"]\n'
             if retry28:spec+=b'ENV QA_DROP_POLICY=1\n'
             test_image=docker('build','--network','none','--pull=false','-q','-f','-',tmp,stdin=spec)
-    worker=docker('image' ,'inspect','-f','{{.Id}}',test_image if kb27 else 'weyai-de16-worker:recover26' if probe4 or load25 else 'weyai-de16-worker:life25' if life else 'weyai-de16-worker:group25' if group25 else PINS['worker'] if cutover else 'weyai-de16-worker:edge20')
-    assert (worker==test_image if kb27 else worker=='sha256:8b32703fff557f083a05084e2681faec5422a3971faa2b55d73955900e7d6937' if probe4 or load25 else worker=='sha256:bb4f2e0399755f6a8ea42232d6476c00644823ddfdc6315c4c7a34b0f3679d10' if life or load25 else worker=='sha256:886e137c355b6c7168cf24062410e5f0ef473125520a54cef814a311a4fa474b' if group25 else worker=='sha256:d3d01196e9120a9b7a0be5625b6d444506178cbea31e8ba1bb0136509fe9cf02' if cutover else worker.startswith('sha256:efc167992c94'))
+    worker=docker('image' ,'inspect','-f','{{.Id}}','sha256:bdd4848358acd1bbbe7b9d3297c3509311f099bf64593e488a61fd3579b21dc4' if ops7 else manifest['candidate'] if bundle else 'weyai-de16-worker:collab-qa54' if rc60 else test_image if kb27 else 'weyai-de16-worker:recover26' if probe4 or load25 else 'weyai-de16-worker:life25' if life else 'weyai-de16-worker:group25' if group25 else PINS['worker'] if cutover else 'weyai-de16-worker:edge20')
+    assert (worker=='sha256:bdd4848358acd1bbbe7b9d3297c3509311f099bf64593e488a61fd3579b21dc4' if ops7 else worker=='sha256:bd96060a1baf407cbf0ba79a8b546bd8837a41e884b8cdc1c9cc4cad8f1e7d43' if bundle7 else worker=='sha256:cac2c13700c56e71f703cd6e3b15923987b058641d56924987811d86ee98da90' if rc60 else worker==test_image if kb27 else worker=='sha256:8b32703fff557f083a05084e2681faec5422a3971faa2b55d73955900e7d6937' if probe4 or load25 else worker=='sha256:bb4f2e0399755f6a8ea42232d6476c00644823ddfdc6315c4c7a34b0f3679d10' if life or load25 else worker=='sha256:886e137c355b6c7168cf24062410e5f0ef473125520a54cef814a311a4fa474b' if group25 else worker=='sha256:d3d01196e9120a9b7a0be5625b6d444506178cbea31e8ba1bb0136509fe9cf02' if cutover else worker.startswith('sha256:efc167992c94'))
     if health53:
         worker=docker('image','inspect','-f','{{.Id}}','weyai-de16-worker:qa-health53')
         assert worker=='sha256:aa454de8f096625c0a4ccfe68ee08cf1d2f4f16ae569770bd7fddcecce8abb82'
@@ -125,13 +150,32 @@ def main(home):
         assert worker=='sha256:05359fe46c8d30fcf75ac62e19f2e715e79f8b4b9e80fbab67e2258cddbc963c'
     sp.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=server','-addext','subjectAltName=IP:127.0.0.1,DNS:server','-keyout',home/'key','-out',home/'ca'],capture_output=True,check=True)
     (home/'task-key').write_bytes(secrets.token_bytes(32))
-    external=pool42 or kb27 or life or '--grant' in sys.argv
+    external=grant60 or pool42 or kb27 or life or '--grant' in sys.argv
     assert not(external and '--ui' in sys.argv)
     (home/'server-wrap').write_bytes(secrets.token_bytes(32))
     private=home.parent/(home.name+'-private');private.mkdir(mode=0o700)
     (private/'wrap').write_bytes(secrets.token_bytes(32))
+    if continuity60:
+        # Keep the production worker entrypoint and all code unchanged. Trust only this private test peer.
+        synthetic=secrets.token_hex(32);replacement=secrets.token_hex(32)
+        if bundle:
+            for ext in ('crt','key'):(private/('peer.'+ext)).write_bytes((bundle/('peer.'+ext)).read_bytes())
+            worker=(bundle/'qa-image').read_text().strip()
+            assert docker('image','inspect','-f','{{.Id}}',worker)==worker
+            print('PASS shared TLS worker',worker)
+        else:
+            sp.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=fixture.invalid','-addext','subjectAltName=DNS:fixture.invalid,DNS:kb.weytoken.com','-keyout',private/'peer.key','-out',private/'peer.crt'],check=True,stderr=sp.DEVNULL)
+            with tempfile.TemporaryDirectory(dir=ROOT/'.de16') as tmp:
+                (Path(tmp)/'peer.crt').write_bytes((private/'peer.crt').read_bytes())
+                spec=('FROM weyai-de16-worker:collab-qa54\nCOPY peer.crt /usr/lib/ssl/cert.pem\n').encode()
+                worker=docker('build','--network','none','--pull=false','-q','-f','-',tmp,stdin=spec)
+                print('QA trust-only worker',worker)
+        assert docker('network','inspect','-f','{{.Internal}}',tag)=='true'
+        peer=launch('fixture.invalid','--network-alias','kb.weytoken.com','--entrypoint','python3','-v',str(private/'peer.key')+':/key:ro','-v',str(private/'peer.crt')+':/cert:ro','-v',str(Path(__file__).resolve().parent)+':/qa:ro',server,'-B','/qa/continuity60.py',hashlib.sha256(('Bearer '+synthetic).encode()).hexdigest(),*([hashlib.sha256(('Bearer '+replacement).encode()).hexdigest()] if rotate7 else []))
     if cutover:env['DE_TRANSFER_KEY']=secrets.token_hex(32)
     transfer_env=['-e','DE_TRANSFER_KEY'] if cutover else []
+    if maint7:
+        env['DE_IM_SIGNING_KEY']=secrets.token_hex(32);transfer_env=['-e','DE_IM_SIGNING_KEY']
     if group25:
         assert not (migration or external)
         env['DE_IM_SIGNING_KEY']=secrets.token_hex(32);transfer_env=['-e','DE_IM_SIGNING_KEY'];im_image='weyai-de16-im:group25'
@@ -142,17 +186,17 @@ def main(home):
         env['DE_IM_SIGNING_KEY']=secrets.token_hex(32);transfer_env=['-e','DE_IM_SIGNING_KEY']
         im_image='sha256:93cfd72ea6644cade764333cab2d1609f70d4c24ffa1f9103c266edb20d057e5'
         for name in ['main.mjs','member-api.mjs','service-scope.mjs']:transfer_env.extend(['-v',str(ROOT/'de-im/enterprise16'/name)+':/app/'+name+':ro'])
-    if switch53:im_image='weyai-de16-im:switch53'
-    if collab:im_image='weyai-de16-im:collab-local'
+    if switch53 and not ops7:im_image='weyai-de16-im:switch53'
+    if retention53 or collab:im_image='weyai-de16-im:collab-local'
     elif mentions53:im_image='weyai-de16-im:voice54' if voice54 else 'weyai-de16-im:voice53' if voice53 else 'weyai-de16-im:mentions53'
     im=launch('im',*transfer_env,'--tmpfs','/state:rw,size=512m','--tmpfs','/run:rw','-e','DE_INTERNAL_TOKEN',im_image)
     if close4:model_fixture=launch('host.docker.internal','--entrypoint','python3','-v',str(Path(__file__).resolve().parent)+':/qa:ro',server,'-B','/qa/rc4_recall_fixture.py')
     else:model_fixture=launch('host.docker.internal','--entrypoint','python3','-v',str(Path(__file__).with_name('model_fixture.py').resolve())+':/fixture.py:ro',server,'-B','/fixture.py')
     healthy(im)
     sp.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=edge','-addext','subjectAltName=DNS:edge','-keyout',private/'edge.key','-out',private/'edge.crt'],capture_output=True,check=True)
-    edge=launch('edge','--entrypoint','/runtime-edge','-v',str(ROOT/'dist/node20/runtime-edge')+':/runtime-edge:ro','-v',str(private/'edge.key')+':/key:ro','-v',str(private/'edge.crt')+':/cert:ro',server,'-listen',':8443','-cert','/cert','-key','/key')
+    edge=launch('edge','--entrypoint','/runtime-edge','-v',str(binaries/'node20/runtime-edge')+':/runtime-edge:ro','-v',str(private/'edge.key')+':/key:ro','-v',str(private/'edge.crt')+':/cert:ro',server,'-listen',':8443','-cert','/cert','-key','/key')
     start=['--entrypoint','python3','-v',str(ROOT/'qa/validation/node20/crash23.py')+':/crash23.py:ro'] if recover else []
-    if close4 and not batch52 and not schedule53:start=['--entrypoint','python3','-v',str(ROOT/'qa/validation/node20'/('unknown51.py' if verify51 else 'drop_image51.py' if drop51 else 'drop_rc4.py'))+':/crash23.py:ro']
+    if close4 and not ops7 and not batch52 and not schedule53:start=['--entrypoint','python3','-v',str(ROOT/'qa/validation/node20'/('unknown51.py' if verify51 else 'drop_image51.py' if drop51 else 'drop_rc4.py'))+':/crash23.py:ro']
     if resume23:start=['--entrypoint','python3','-v',str(ROOT/'qa/validation/node20/drop23.py')+':/crash23.py:ro']
     if claimed:start=['--entrypoint','python3','-v',str(ROOT/'qa/validation/node20/claim23.py')+':/crash23.py:ro']
     if probe4:
@@ -167,8 +211,25 @@ def main(home):
             transfer_env.extend(['-v',str(store)+':/store:ro','-e','DE_IMAGE_STORE=/store'])
         if fail4 or failure51:
             catalog['rc3']=docker('build','--network','none','--pull=false','-q','-',stdin=b'FROM weyai-de16-worker:kb27\nHEALTHCHECK --interval=2s --timeout=1s --retries=1 CMD ["/bin/false"]\n')
-        if not manual53:transfer_env.extend(['-e','DE_WORKER_CATALOG='+json.dumps(catalog)])
-    cid=launch('server',*start,*transfer_env,'-e','DE_MIGRATION_MODE='+('isolated-cutover-test' if cutover else 'isolated-copy-test' if copy23 else 'isolated-freeze-test' if freeze else 'isolated-pause-test' if migration else 'disabled'),'-v',str(home/'server-wrap')+':/run/secrets/de_slot_wrap:ro','-e','DE_NODE_PUBLIC_KEYS=/qa','-e','DE_WEYTOKEN_URL=https://fixture.invalid/v1','-p','127.0.0.1::8080','-v',str(home)+':/qa:ro','-v','/data','-e','DE_INTERNAL_TOKEN','-e','DE_BOOTSTRAP_TOKEN','-e','DE_IM_URL=http://im:8080','-e','DE_DSH16=1','-e','DE_SERVER_TLS_CERT=/qa/ca','-e','DE_SERVER_TLS_KEY=/qa/key','-e','DE_SERVER_CA=/qa/ca','-e','DE_NODE_TASK_KEY_FILE=/qa/task-key','-e','DE_NODE_IMAGE='+worker,server,*(['-B','/crash23.py'] if recover or resume23 or claimed or (close4 and not batch52 and not schedule53) else []))
+        if ops7:
+            catalog={'rc3':'sha256:bd96060a1baf407cbf0ba79a8b546bd8837a41e884b8cdc1c9cc4cad8f1e7d43' if maint7 else 'sha256:cac2c13700c56e71f703cd6e3b15923987b058641d56924987811d86ee98da90'}
+            assert docker('image','inspect','-f','{{.Id}}',catalog['rc3'])==catalog['rc3']
+        if not manual53 or ops7:transfer_env.extend(['-e','DE_WORKER_CATALOG='+json.dumps(catalog)])
+    if miss60:
+        store=home/'image-store';store.mkdir()
+        assert hashlib.sha256((ROOT/'dist/rc6/qa-miss').read_bytes()).hexdigest()=='d221f91e18e3bd298ead364935e5c0d0e9a03b6e7529a3c2d45bb398ba5466ae'
+        if bad60:
+            (store/'index.json').write_text(json.dumps({worker:dict(size=7,sha256='a'*64)}));(store/('a'*64+'.tar.gz')).write_bytes(b'invalid')
+        else:
+            import zipfile
+            package=ROOT/'dist/WeyAi-DE-2.0.0-rc.5.3-qa.zip'
+            with package.open('rb') as stream:assert hashlib.file_digest(stream,'sha256').hexdigest()=='08a85c1a87c16742bd642aa7526160fd8893e50d784ffa9680e6afe907ce8bfa'
+            with zipfile.ZipFile(package) as z:
+                manifest=z.read('store/index.json');digest=json.loads(manifest)[worker]['sha256'];(store/'index.json').write_bytes(manifest)
+                (store/(digest+'.tar.gz')).write_bytes(z.read('store/'+digest+'.tar.gz'))
+        transfer_env.extend(['-v',str(store)+':/image-store:ro','-e','DE_IMAGE_STORE=/image-store'])
+    if continuity60 or rollback60 or '--rc60-grant-move' in sys.argv:transfer_env+=['-e','DE_RC6_REBIND=isolated-test']
+    cid=launch('server',*start,*transfer_env,'-e','DE_MIGRATION_MODE='+('isolated-cutover-test' if cutover else 'isolated-copy-test' if copy23 else 'isolated-freeze-test' if freeze else 'isolated-pause-test' if migration else 'disabled'),'-v',str(home/'server-wrap')+':/run/secrets/de_slot_wrap:ro','-e','DE_NODE_PUBLIC_KEYS=/qa','-e','DE_WEYTOKEN_URL=https://fixture.invalid/v1','-p','127.0.0.1::8080','-v',str(home)+':/qa:ro','-v','/data','-e','DE_INTERNAL_TOKEN','-e','DE_BOOTSTRAP_TOKEN','-e','DE_IM_URL=http://im:8080','-e','DE_DSH16=1','-e','DE_SERVER_TLS_CERT=/qa/ca','-e','DE_SERVER_TLS_KEY=/qa/key','-e','DE_SERVER_CA=/qa/ca','-e','DE_NODE_TASK_KEY_FILE=/qa/task-key','-e','DE_NODE_IMAGE='+worker,server,*(['-B','/crash23.py'] if recover or resume23 or claimed or (close4 and not ops7 and not batch52 and not schedule53) else []))
     healthy(cid);docker('exec','-i',cid,'python3','-B','login16.py',stdin=(password+'\n').encode())
     url='https://'+docker('port',cid,'8080/tcp')
     opener=http.build_opener(http.ProxyHandler({}),http.HTTPSHandler(context=ssl.create_default_context(cafile=str(home/'ca'))))
@@ -207,7 +268,7 @@ def main(home):
         extras=['-e','DE_POOL_RELAY='+docker('inspect','-f','{{.Name}}',edge).lstrip('/'),'-e','DE_HOST_NAME=host44','-e','DE_HOST_OS=Ubuntu-24.04']
     if restore53 and not stage53:extras.extend(['-v',str(ROOT/'dist/rc53/volume.test')+':/volume.test:ro'])
     if crash53:extras.extend(['-v',str(ROOT/'dist/rc53/qa-switch-exit')+':/exit-node:ro'])
-    agent=launch('node',*extras,'--user','0','--entrypoint','python3','--cap-drop','ALL','--security-opt','no-new-privileges','-v','/var/run/docker.sock:/var/run/docker.sock','-v',str(private/'wrap')+':'+wrap+':ro','-v',str(home/'ca')+':/ca:ro','-v',str(ROOT/'dist/rc53/de-node-inspect' if inspect53 else ROOT/'dist/rc53/de-node-reconcile' if switch53 else ROOT/'dist/rc53/de-node-merge' if merge53 else ROOT/'dist/rc53/de-node-audit' if compare53 else ROOT/'dist/rc53/de-node-stage' if stage53 else ROOT/'dist/rc53/de-node-manual' if manual53 else ROOT/'dist/rc53/de-node' if audit53 else ROOT/'dist/rc51/de-node' if image51 or verify51 or batch52 else ROOT/'dist/rc44/de-node' if auto51 or monitor44 else ROOT/'dist/node20'/('de-node-rc42' if pool42 else 'de-node-rc4apply' if apply4 else 'de-node-rc4snap' if snap4 else 'de-node-rc4' if probe4 else 'de-node-kb27' if kb27 else 'de-node-life25' if life or load25 else 'de-node-claim23' if cutover else 'de-node-copy23' if copy23 else 'de-node-freeze23' if freeze else 'de-node-n2'))+':/node:ro',server,'-B','-c','import time;time.sleep(1800)' if soak else 'import time;time.sleep(600)')
+    agent=launch('node',*extras,'--user','0','--entrypoint','python3','--cap-drop','ALL','--security-opt','no-new-privileges','-v','/var/run/docker.sock:/var/run/docker.sock','-v',str(private/'wrap')+':'+wrap+':ro','-v',str(home/'ca')+':/ca:ro','-v',str(binaries/'rc6/de-node-rollback' if rc60 or ops7 else ROOT/'dist/rc53/de-node-inspect' if retention53 or inspect53 else ROOT/'dist/rc53/de-node-reconcile' if switch53 else ROOT/'dist/rc53/de-node-merge' if merge53 else ROOT/'dist/rc53/de-node-audit' if compare53 else ROOT/'dist/rc53/de-node-stage' if stage53 else ROOT/'dist/rc53/de-node-manual' if manual53 else ROOT/'dist/rc53/de-node' if audit53 else ROOT/'dist/rc51/de-node' if image51 or verify51 or batch52 else ROOT/'dist/rc44/de-node' if auto51 or monitor44 else ROOT/'dist/node20'/('de-node-rc42' if pool42 else 'de-node-rc4apply' if apply4 else 'de-node-rc4snap' if snap4 else 'de-node-rc4' if probe4 else 'de-node-kb27' if kb27 else 'de-node-life25' if life or load25 else 'de-node-claim23' if cutover else 'de-node-copy23' if copy23 else 'de-node-freeze23' if freeze else 'de-node-n2'))+':/node:ro',server,'-B','-c','import time;time.sleep(1800)' if soak or ops7 else 'import time;time.sleep(600)')
     config:dict=dict(network=tag,imageId=worker,socket='/var/run/docker.sock',slotWrapPath=wrap,env={'DE_INTERNAL_TOKEN':secrets.token_hex(32),'DE_IM_URL':'https://edge:8443','DE_IM_CA_B64':base64.b64encode((private/'edge.crt').read_bytes()).decode(),'DE_MODEL_URL':'http://host.docker.internal:11434','DE_LOCAL_MODELS':'qwen2.5:1.5b'},nanoCPUs=1000000000,memory=1073741824,pidsLimit=256)
     docker('exec',agent,'python3','-B','-c',"""import ssl,urllib.request as u,urllib.error,socket
 try: socket.gethostbyname('im');raise AssertionError('IM should not be reachable directly')
@@ -225,7 +286,7 @@ except u.URLError as e:assert isinstance(e.reason,ssl.SSLCertVerificationError),
     def cycle():docker('exec',agent,'/node','-server','https://server:8080','-state','/state','-ca','/ca','-enroll','/state/invite','-policy','/state/policy','-once')
     cycle();row=scoped('nodeList')['nodes'][0];assert row['status']=='online';print('registered',row['report']['dockerStatus'],flush=True)
     args=dict(owner=member['id'],name='小黄' if collab else '动态员工',role='测试',nodeId=node_id,requestId=secrets.token_hex(16),modelName='qwen2.5:1.5b')
-    if external:args.update(modelName='openai/gpt-6.2-sol',apiKey=secrets.token_hex(32),dshWorkspace=True)
+    if external:args.update(modelName='openai/gpt-6.2-sol',apiKey=synthetic if continuity60 else secrets.token_hex(32),dshWorkspace=True)
     def browser(check):
         inp=dict(url=url,ca=(home/'ca').read_text(),tenant=tenant,password=password,args=args,check=check)
         return json.loads(sp.check_output(['node','qa/validation/node20/onboard-ui.cjs'],cwd=ROOT,input=json.dumps(inp).encode(),timeout=50))
@@ -444,10 +505,27 @@ for endpoint,code in [('enroll',404),('sync',404),('api/auth/me',404),('runtime/
     def chat(op,recipient=key,**kw):
         script="""const b=JSON.parse(require('fs').readFileSync(0,'utf8'));fetch('http://127.0.0.1:8080/member/'+b.op,{method:'POST',body:JSON.stringify(b.data),headers:{authorization:'Bearer '+b.key,'content-type':'application/json'}}).then(async r=>{if(!r.ok)throw Error('IM '+r.status);console.log(JSON.stringify(await r.json()))})"""
         credential=member['token']
-        if group25:
+        if group25 or maint7:
             msg=subject+'.'+revision+'.'+str(int(time.time()))
             credential=msg+'.'+hmac.new(env['DE_IM_SIGNING_KEY'].encode(),(msg+'.'+op).encode(),'sha256').hexdigest()
         return json.loads(docker('exec','-i',im,'node','-e',script,stdin=json.dumps(dict(op=op,key=credential,data=dict(employee=recipient,**kw))).encode()))
+    if group25 or maint7:
+        import hashlib,hmac
+        peer_id=scoped('createMember',name='同事',department=dep)['id']
+        assert scoped('bindWey',id=member['id'],orgId='OrgQA',userId='OwnerQA')['sync']=='synced'
+        subject=hashlib.sha256(b'wey:OrgQA:OwnerQA').hexdigest()
+        revision='init'
+        revision=chat('me')['revision']
+        def native(path,body=None):
+            op='POST' if body is not None else 'GET'
+            msg=subject+'.'+revision+'.'+str(int(time.time()))
+            token=msg+'.'+hmac.new(env['DE_IM_SIGNING_KEY'].encode(),(msg+'.api').encode(),'sha256').hexdigest()
+            if path=='/sync':token=env['DE_INTERNAL_TOKEN']
+            script="""const a=JSON.parse(require('fs').readFileSync(0,'utf8'));fetch(a.url,{method:a.op,headers:{'Authorization':'Bearer '+a.token,'Content-Type':'application/json'},body:a.body?JSON.stringify(a.body):undefined}).then(async r=>{if(!r.ok)throw Error('HTTP '+r.status);console.log(JSON.stringify(await r.json()))})"""
+            url='http://127.0.0.1:'+('8080' if path=='/sync' else '8090')+path
+            return json.loads(docker('exec','-i',im,'node','-e',script,stdin=json.dumps(dict(url=url,op=op,body=body,token=token)).encode()))
+        room=native('/api/conversations',dict(title='QA',members=[key,peer_id]))['id']
+        room_path='/api/conversations/'+room
     if close4:
         def read(worker):
             return json.loads(docker('exec',worker,'python3','-IB','-c','''import json,sqlite3,pathlib,hashlib
@@ -511,48 +589,98 @@ print(json.dumps(dict(receipts=receipts,traces=traces,jobs=jobs,inbox=rows(ledge
             cycle();assert len(row()['snapshots53'])==1 and not row()['schedule53']['enabled']
             print('PASS real missed deadline, restart, one scheduled snapshot, original worker running, disable and stale refusal');return
         if manual53:
-            assert not scoped('state').get('versionCatalog')
-            for attempt,expected in enumerate(('running','running' if live53 else 'paused')):
-                if expected=='paused':scoped('pause',id=key);cycle()
-                if protect53 and attempt:
-                    src=row()['snapshots53'][0]['taskId']
-                    try:scoped('restoreProtect',id=other,snapshot=src,requestId=secrets.token_hex(16))
-                    except RuntimeError as exc:assert 'NOT_FOUND' in str(exc),str(exc)
-                    else:raise AssertionError('foreign snapshot admitted')
-                    docker('exec',original,'python3','-IB','-c',"open('/data/employee/files/new.txt','x').write('after-backup')")
-                    def flip():docker('exec',agent,'python3','-IB','-c',"from pathlib import Path;p,=Path('/state').glob('snapshot-*.sealed');f=p.open('r+b');v=f.read(1)[0];f.seek(0);f.write(bytes([v^1]));f.close()")
-                    stable=observe(original);flip();click('protect');cycle();failed=row()['rollout']
-                    assert failed['stage']=='failed' and failed['error']=='SNAPSHOT_INVALID' and observe(original)==stable and len(row()['snapshots53'])==1,failed
-                    print('PASS foreign refused and corrupted history refused before container stop');flip()
-                assert row()['status']==expected
-                if protect53 and attempt:
-                    ticket=click('protect');assert scoped('restoreProtect',id=key,snapshot=src,requestId=ticket['requestId'])==ticket
-                    cycle();assert row()['rollout']['stage']==('pausing' if live53 else 'snapshot')
-                else:
-                    ticket=click('backup');assert ticket['requestId']
-                    assert scoped('manualBackup',id=key,requestId=ticket['requestId'])==ticket
-                if expected=='running':
-                    cycle();assert row()['status']=='paused'
-                    pending=chat('send',text='维护期间的消息')['id']
-                cycle()
-                if expected=='running':cycle()
-                data=row();assert data['rollout']['stage']=='done' and data['status']==expected,data['rollout']
-                assert len(data['snapshots53'])==attempt+1
-                latest=data['snapshots53'][0];assert latest['source']==latest['target']==worker
-                assert not data.get('upgrade') and active(key)==original and observe(original)[2:4]==initial_obs[2:4] and observe(second)==before
-                docker('exec',original,'python3','-IB','-c',"assert open('/data/employee/files/rc4.txt').read()=='workspace-rc4'")
-                click('audit');cycle();assert row()['snapshots53'][0]['validation']=='verified'
-                if expected=='running':
-                    for _ in range(55):
-                        replies=[x for x in chat('history')['rows'] if x['quote']==pending and x['author']==key]
-                        if replies:break
+            for attempt,expected in enumerate(('paused',) if ops7 else ('running','running' if live53 else 'paused')):
+                if ops7:
+                    def advance(ticket,expected):
+                        for _ in range(12):
+                            data=row();job=data['rollout']
+                            assert job['request']==ticket['requestId'],job
+                            if job['stage']==expected:return data
+                            assert job['stage'] not in ('failed','blocked','rolledBack'),job
+                            cycle()
+                        raise AssertionError(job)
+                    def backup7():
+                        ticket=click('backup');data=advance(ticket,'done');snap=data['snapshots53'][0]
+                        assert snap['source']==snap['target']==data['workerImage'] and data['status']=='running'
+                        click('audit');cycle();assert row()['snapshots53'][0]['validation']=='verified'
+                        return snap['taskId']
+                    pre=backup7();assert read(original)==baseline
+                    print('PASS verified pre-upgrade backup',pre)
+                    upgraded=advance(click('auto'),'done');candidate=active(key)
+                    assert candidate!=original and upgraded['workerImage']==catalog['rc3'] and upgraded['status']=='running'
+                    assert read(candidate)==baseline and observe(second)==before
+                    try:scoped('restoreProtect',id=key,snapshot=pre,requestId=secrets.token_hex(16))
+                    except RuntimeError as err:assert 'VERSION_CONFLICT' in str(err),err
+                    else:raise AssertionError('foreign image snapshot accepted')
+                    print('PASS upgrade preserved ledger and memory; old image restore refused',original,candidate)
+                    original=candidate;worker=catalog['rc3'];initial_obs=observe(original)
+                    src=backup7();assert src!=pre and read(original)==baseline
+                    pending=chat('send',text='请确认升级后的工作记录')['id']
+                    for _ in range(60):
+                        data=read(original)
+                        if len(data['traces'])>len(baseline['traces']) and any(x[:2]==[pending,1] for x in data['jobs']):break
                         time.sleep(.6)
-                    assert len(replies)==1
-                print('PASS no catalog, dedup, same container/image/volume, peer unchanged, signed backup verified:',expected)
-                if live53 and attempt:
+                    assert len(data['traces'])>len(baseline['traces']) and len(data['receipts'])>len(baseline['receipts'])
+                    assert sum(r['quote']==pending and r['author']==key for r in chat('history')['rows'])==1
+                    docker('exec',original,'python3','-IB','-c',"open('/data/employee/files/new.txt','x').write('after-backup')")
+                    click('pause');cycle();assert row()['status']=='paused'
+                    ticket=click('protect');data=advance(ticket,'done');latest=data['snapshots53'][0];expected='paused'
                     assert data['rollout']['restoreSource']==src and data['rollout']['protection']==latest['taskId']!=src
-                    assert len([x for x in chat('history')['rows'] if x['quote']==pending and x['author']==key])==1
-                    print('PASS running source resumed, exactly one maintenance reply after verification, no cutover')
+                    print('PASS post-upgrade history and live increment protected',src,latest['taskId'])
+                else:
+                    assert not scoped('state').get('versionCatalog')
+                    if expected=='paused':scoped('pause',id=key);cycle()
+                    if protect53 and attempt:
+                        src=row()['snapshots53'][0]['taskId']
+                        try:scoped('restoreProtect',id=other,snapshot=src,requestId=secrets.token_hex(16))
+                        except RuntimeError as exc:assert 'NOT_FOUND' in str(exc),str(exc)
+                        else:raise AssertionError('foreign snapshot admitted')
+                        docker('exec',original,'python3','-IB','-c',"open('/data/employee/files/new.txt','x').write('after-backup')")
+                        def flip():docker('exec',agent,'python3','-IB','-c',"from pathlib import Path;p,=Path('/state').glob('snapshot-*.sealed');f=p.open('r+b');v=f.read(1)[0];f.seek(0);f.write(bytes([v^1]));f.close()")
+                        stable=observe(original);flip();click('protect');cycle();failed=row()['rollout']
+                        assert failed['stage']=='failed' and failed['error']=='SNAPSHOT_INVALID' and observe(original)==stable and len(row()['snapshots53'])==1,failed
+                        print('PASS foreign refused and corrupted history refused before container stop');flip()
+                    assert row()['status']==expected
+                    if protect53 and attempt:
+                        ticket=click('protect');assert scoped('restoreProtect',id=key,snapshot=src,requestId=ticket['requestId'])==ticket
+                        cycle();assert row()['rollout']['stage']==('pausing' if live53 else 'snapshot')
+                    else:
+                        ticket=click('backup');assert ticket['requestId']
+                        assert scoped('manualBackup',id=key,requestId=ticket['requestId'])==ticket
+                    if expected=='running':
+                        cycle();assert row()['status']=='paused'
+                        pending=chat('send',text='维护期间的消息')['id']
+                    cycle()
+                    if expected=='running':cycle()
+                    data=row();assert data['rollout']['stage']=='done' and data['status']==expected,data['rollout']
+                    assert len(data['snapshots53'])==attempt+1
+                    latest=data['snapshots53'][0];assert latest['source']==latest['target']==worker
+                    assert not data.get('upgrade') and active(key)==original and observe(original)[2:4]==initial_obs[2:4] and observe(second)==before
+                    docker('exec',original,'python3','-IB','-c',"assert open('/data/employee/files/rc4.txt').read()=='workspace-rc4'")
+                    click('audit');cycle();assert row()['snapshots53'][0]['validation']=='verified'
+                    if expected=='running':
+                        for _ in range(55):
+                            replies=[x for x in chat('history')['rows'] if x['quote']==pending and x['author']==key]
+                            if replies:break
+                            time.sleep(.6)
+                        assert len(replies)==1
+                    print('PASS no catalog, dedup, same container/image/volume, peer unchanged, signed backup verified:',expected)
+                    if live53 and attempt:
+                        assert data['rollout']['restoreSource']==src and data['rollout']['protection']==latest['taskId']!=src
+                        assert len([x for x in chat('history')['rows'] if x['quote']==pending and x['author']==key])==1
+                        print('PASS running source resumed, exactly one maintenance reply after verification, no cutover')
+                    if retention53 and expected=='paused':
+                        def fingerprint():return docker('exec',agent,'python3','-IB','-c',"from pathlib import Path;import hashlib;print(sorted(hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('/state').glob('snapshot-*.sealed')))")
+                        frozen=fingerprint();assert len(json.loads(frozen.replace(chr(39),chr(34))))==2
+                        assert row()['retention53']['days']==0
+                        settings=click('retention');assert settings==dict(days=7,keep=2,revision=1)
+                        try:scoped('retentionSave',id=key,days=1,keep=1,revision=0)
+                        except RuntimeError as exc:assert 'STALE' in str(exc)
+                        else:raise AssertionError('stale policy accepted')
+                        preview=click('preview');assert preview['total']==2 and preview['candidates']==0
+                        assert {x['taskId'] for x in preview['items'] if x['reason']=='protected'}=={src,latest['taskId']}
+                        assert fingerprint()==frozen and observe(second)==before
+                        print('PASS retention default, saved revision, stale denial, both restore dependencies protected, unchanged files');return
                 if restore53 and expected=='paused':
                     if protect53:
                         assert data['rollout']['restoreSource']==src and data['rollout']['protection']==latest['taskId']!=src
@@ -627,6 +755,11 @@ print(json.dumps(dict(receipts=receipts,traces=traces,jobs=jobs,inbox=rows(ledge
                             drift='--switch53-drift' in sys.argv
                             if drift:docker('exec',original,'python3','-IB','-c',"open('/data/employee/files/late-switch.txt','x').write('late')")
                             backlog53=chat('send',text='接管期间的新留言')['id']
+                            if maint7:
+                                route7=room_path+'/messages'
+                                queued7=native(route7,dict(clientId=secrets.token_hex(12),body='@'+key+' 接管后请确认收到'))['id']
+                                def replies7():return [r for r in native(route7) if r.get('quotedMessageId')==queued7 and r['authorId']==key]
+                                assert not replies7()
                             started=click('switch');assert started['status']=='pending'
                             if revoked53:
                                 proof=docker('exec','-i',im,'node','-e',"""const data=require('fs').readFileSync(0);fetch('http://127.0.0.1:8080/retire',{method:'POST',body:data,headers:{'Content-Type':'application/json',Authorization:'Bearer '+process.env.DE_INTERNAL_TOKEN}}).then(async r=>console.log(r.status,(await r.json()).ok))""",stdin=json.dumps(dict(tenant=tenant,employee=key)).encode())
@@ -703,6 +836,12 @@ print(json.dumps(dict(receipts=receipts,traces=traces,jobs=jobs,inbox=rows(ledge
                                 if any(x['author']==key and x['quote']==backlog53 for x in history53):break
                                 time.sleep(.6)
                             for mid53 in [pending,backlog53]:assert len([x for x in history53 if x['author']==key and x['quote']==mid53])==1
+                            if maint7:
+                                for _ in range(45):
+                                    if replies7():break
+                                    time.sleep(.6)
+                                assert len(replies7())==1,'maintenance dropped group backlog'
+                                print('PASS maintenance resumed DM and custom group',backlog53,queued7)
                             assert turn(key,'海棠项目的验收代号是什么？请只回复代号。')==secret
                             assert observe(second)==before and active(key)==result['candidate'][:12]
                             print('PASS Chrome resume, prior reply not replayed, backlog once, original DM and memory');return
@@ -896,6 +1035,250 @@ notice=json.loads(r.stdout)['notice'];assert 'memos_context' in notice and sys.s
             assert saved['rollout']['stage']=='done' and saved['status']=='paused' and saved['workerImage']==catalog['rc3'],saved['rollout']
             assert first_after==observe(active(key));print('PASS one click, originally paused stays paused, running peer unchanged')
         return
+    if grant60:
+        target=scoped('nodeInvite',name='QA destination')
+        dest_id=target['nodeId']
+        (private/'wrap2').write_bytes(secrets.token_bytes(32))
+        dest=launch('dest','--user','0','--entrypoint','python3','--cap-drop','ALL','--security-opt','no-new-privileges','-v','/var/run/docker.sock:/var/run/docker.sock','-v',str(private/'wrap2')+':'+wrap+'2:ro','-v',str(home/'ca')+':/ca:ro','-v',str(ROOT/'dist/rc6/qa-miss' if miss60 else binaries/'rc6/de-node-rollback' if rc60 or ops7 else ROOT/'dist/rc53/de-node-inspect' if retention53 or inspect53 else ROOT/'dist/rc53/de-node-reconcile' if switch53 else ROOT/'dist/rc53/de-node-merge' if merge53 else ROOT/'dist/rc53/de-node-audit' if compare53 else ROOT/'dist/rc53/de-node-stage' if stage53 else ROOT/'dist/rc53/de-node-manual' if manual53 else ROOT/'dist/rc53/de-node' if audit53 else ROOT/'dist/rc51/de-node' if image51 or verify51 or batch52 else ROOT/'dist/rc44/de-node' if auto51 or monitor44 else ROOT/'dist/node20'/('de-node-rc42' if pool42 else 'de-node-rc4apply' if apply4 else 'de-node-rc4snap' if snap4 else 'de-node-rc4' if probe4 else 'de-node-kb27' if kb27 else 'de-node-life25' if life or load25 else 'de-node-claim23' if cutover else 'de-node-copy23' if copy23 else 'de-node-freeze23' if freeze else 'de-node-n2'))+':/node:ro',server,'-B','-c','import time;time.sleep(1800)' if soak or ops7 else 'import time;time.sleep(600)') if copy23 else agent
+        assert isinstance(config['env'],dict)
+        packet=dict(invite={k:target[k] for k in ('tenantId','nodeId','token')},policy=dict(config,slotWrapPath=wrap+'2',env=dict(config['env'],DE_INTERNAL_TOKEN=secrets.token_hex(32))))
+        docker('exec','-i',dest,'python3','-IB','-c',"import os,json,sys;os.umask(0o077);os.mkdir('/destination');[json.dump(v,open('/destination/'+k,'x')) for k,v in json.load(sys.stdin).items()]",stdin=json.dumps(packet).encode())
+        docker('exec',dest,'/node','-server','https://server:8080','-state','/destination','-ca','/ca','-enroll','/destination/invite','-once')
+        def preflight():return scoped('migrationPreflight',id=key,targetNode=dest_id)
+        def reject_grant(reason):
+            try:preflight()
+            except RuntimeError as err:assert reason in str(err),str(err)
+            else:raise AssertionError('bad recipient accepted')
+        started=docker('inspect','-f','{{.State.StartedAt}}',ids[0]);cycle()
+        reject_grant('NODE_KEY_UNAVAILABLE')
+        pubfile=home/(dest_id+'.pub');pubfile.write_text(public);reject_grant('NODE_KEY_REUSE')
+        pub2=docker('run','--rm','-i','--network','none','--entrypoint','node','-v',str(private/'wrap2')+':/run/secrets/de_slot_wrap:ro',server,'/enterprise/grant16.mjs','public',stdin=b'{}')
+        assert len(pub2)==64 and pub2!=public;pubfile.write_text(pub2)
+        payload=dict(url=url,ca=(home/'ca').read_text(),tenant=tenant,password=password,id=key,target=dest_id,action='grant')
+        def grant_ui(action):
+            answer=json.loads(sp.check_output(['node','qa/validation/node20/real60.cjs'],cwd=ROOT,input=json.dumps(dict(payload,action=action)).encode(),timeout=65))
+            print('PASS Chrome external',action);return answer
+        if not (continuity60 or rollback60 or '--rc60-grant-move' in sys.argv):
+            info=grant_ui('grant')
+            assert info['resealed'] and not info['canMove'] and set(info)=={'resealed','canMove','sourceNode','targetNode','imageId'}
+        if continuity60 or rollback60 or '--rc60-grant-move' in sys.argv:
+            def dest_cycle():docker('exec',dest,'/node','-server','https://server:8080','-state','/destination','-ca','/ca','-policy','/destination/policy','-once')
+            check_script="import json,hashlib,subprocess;m=json.load(open('/data/control.json'));b=m['boot'];s=[b['tenant'],b['employee'],'gpt-6.2-sol',b['weyEndpoint']];p=b['sealedGrant'];k=subprocess.check_output(['node','/app/grant16.mjs','open'],input=json.dumps(dict(scope=s,packet=p)).encode());print(hashlib.sha256(k).hexdigest(),p['ephemeral'],b['assignment'],m['status'])"
+            def inspect_grant(container):return docker('exec',container,'python3','-IB','-c',check_script).split()
+            if continuity60:
+                assert scoped('bindWey',id=member['id'],orgId='OrgQA',userId='OwnerQA')['sync']=='synced'
+                nonce=secrets.token_hex(8);questions={}
+                def address(container):
+                    ip=docker('inspect','-f','{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}',container)
+                    assert ip;return ip
+                source_ip=address(ids[0])
+                def events():return docker('exec',peer,'python3','-IB','-c',"from pathlib import Path;p=Path('/tmp/events');print(p.read_text() if p.exists() else '')").splitlines()
+                def send_probe(phase):
+                    label=nonce+'-'+phase;questions[phase]=chat('send',text='NODE-PROBE '+label)['id']
+                def expect(mid,token):
+                    for _ in range(55):
+                        answers=[x for x in chat('history')['rows'] if x.get('quote')==mid]
+                        if answers:break
+                        time.sleep(.5)
+                    assert len(answers)==1 and answers[0]['author']==key and token in answers[0]['body'],(token,events(),[x['body'][:80] for x in answers])
+                def kb(want):expect(chat('send',text='查知识库：如何复位？')['id'],want)
+                def policy60(tick,rev,libs):
+                    tick();scoped('revokeModel',id=key);tick();assert scoped('state')['employees'][0]['modelGrant']=='revoked'
+                    assert scoped('kbPolicy',id=key,revision=rev,user='AccountQA' if libs else '',libraries=libs)['status']=='pending'
+                    tick();saved=scoped('state')['employees'][0];assert saved['kbRevision']==rev+1 and saved['kbLibraries']==libs
+                    scoped('grantModel',id=key);scoped('resume',id=key);tick();assert scoped('state')['employees'][0]['status']=='running'
+                def rotation_check():
+                    def settled(mid):
+                        probe="""from pathlib import Path
+import sqlite3,sys
+q,=Path('/data/employee/dsh-state/memos').glob('*.sqlite')
+with sqlite3.connect(q.as_uri()+'?mode=ro',uri=True) as db:
+ print(bool(db.execute('SELECT 1 FROM jobs WHERE mid=? AND question IS NULL AND answer IS NULL',(sys.argv[1],)).fetchone()))"""
+                        for _ in range(50):
+                            if docker('exec',ids[0],'python3','-IB','-c',probe,mid)=='True':return
+                            time.sleep(.5)
+                        raise AssertionError('memory job not settled')
+                    def assert_routes(rows,phase):
+                        expected={'identity','manual','aux','embedding',nonce+'-'+phase}
+                        labels=[line.split()[1] for line in rows]
+                        assert expected<=set(labels) and not set(labels)&{'denied','unexpected'},labels
+                        print('PASS authenticated routes',phase,{label:labels.count(label) for label in sorted(expected)})
+                    settled(questions['before']);assert_routes(events(),'before')
+                    cycle();scoped('revokeModel',id=key);state('paused')
+                    request=dict(id=key,revision=0,apiKey=replacement)
+                    first=scoped('replaceKey',**request);assert first['status']=='pending' and scoped('replaceKey',**request)==first
+                    try:scoped('grantModel',id=key)
+                    except RuntimeError as ex:assert 'NODE_BUSY' in str(ex)
+                    else:raise AssertionError('early grant')
+                    cycle();saved=scoped('state')['employees'][0]
+                    assert saved['status']=='paused' and saved['modelGrant']=='revoked' and saved['keyRevision']==1 and not saved['lifecycleOp']
+                    assert all(v not in json.dumps(saved) for v in (synthetic,replacement))
+                    assert inspect_grant(ids[0])[0]==hashlib.sha256(replacement.encode()).hexdigest()
+                    try:scoped('replaceKey',id=key,revision=1,apiKey=synthetic)
+                    except RuntimeError as ex:assert 'KEY_IN_USE' in str(ex),ex
+                    else:raise AssertionError('retired key reuse')
+                    cut=len(events());docker('exec',peer,'python3','-IB','-c',"open('/tmp/rotated','x').close()")
+                    scoped('grantModel',id=key);scoped('resume',id=key);state('running')
+                    kb('蓝色按钮');send_probe('rotated');expect(questions['rotated'],nonce+'-rotated');settled(questions['rotated'])
+                    assert_routes(events()[cut:],'rotated')
+                    docker('restart',ids[0]);healthy(ids[0]);state('running')
+                    assert inspect_grant(ids[0])[0]==hashlib.sha256(replacement.encode()).hexdigest()
+                    start=len(events());send_probe('cold');expect(questions['cold'],nonce+'-cold');settled(questions['cold']);kb('蓝色按钮')
+                    assert_routes(events()[start:],'cold');cycle();dest_cycle()
+                    return cut
+                def verify_business(tick,active):
+                    expect(questions['during'],nonce+'-during');send_probe('after');expect(questions['after'],nonce+'-after')
+                    current=scoped('state')['employees'][0];assert current['kbRevision']==1 and current['kbLibraries']==['manual']
+                    kb('蓝色按钮');policy60(tick,1,[]);kb('未配置')
+                    for phase,mid in questions.items():expect(mid,nonce+'-'+phase)
+                    audit=[x.split() for x in events()];log=[label for ip,label in audit]
+                    active_ip=address(active)
+                    assert rollback60 or active_ip!=source_ip
+                    assert docker('inspect','-f','{{.State.Status}}',ids[0] if not rollback60 else target_id)==('exited' if not rollback60 else 'created')
+                    assert docker('inspect','-f','{{.State.Status}}',active)=='running'
+                    print('PASS active worker ID',docker('inspect','-f','{{.Id}}',active)[:12],'original',ids[0][:12])
+                    assert all(ip==source_ip for ip,label in audit[:boundary])
+                    assert all(ip==active_ip for ip,label in audit[boundary:])
+                    before_calls=['identity','manual','identity',nonce+'-before']
+                    if rotate7:
+                        before_calls+=['identity','manual','identity',nonce+'-rotated',nonce+'-cold','identity','manual','identity']
+                        assert current['keyRevision']==1 and cut<boundary
+                        assert {'aux','embedding'}<=set(log[boundary:])
+                    assert [tag for tag in log[:boundary] if tag not in ('aux','embedding')]==before_calls
+                    assert [tag for tag in log[boundary:] if tag not in ('aux','embedding')]==[nonce+'-during',nonce+'-after','identity','manual','identity']
+                    assert len(set(questions.values()))==len(questions)==(5 if rotate7 else 3)
+                    assert all(log.count(nonce+'-'+k)==1 for k in questions) and log.count('manual')==(4 if rotate7 else 2) and log.count('identity')==(8 if rotate7 else 4) and not {'denied','unexpected'}.intersection(log),log
+                    print('PASS IM unique quotes and authenticated model calls before/during/after',questions,'KB denied/granted/preserved/revoked',source_ip,active_ip,'aux',log.count('aux'),'embedding',log.count('embedding'))
+                kb('未配置');policy60(cycle,0,['manual']);kb('蓝色按钮');send_probe('before');expect(questions['before'],nonce+'-before');cycle();dest_cycle()
+                if auth7:
+                    def employee7():return scoped('state')['employees'][0]
+                    def finish7(op,**body):
+                        request=secrets.token_hex(16)
+                        assert scoped(op,id=key,requestId=request,**body)['requestId']==request
+                        for _ in range(9):
+                            cycle();job=employee7()['rollout'];assert job['request']==request
+                            if job['stage']=='done':return request
+                            assert job['stage'] not in ('failed','blocked'),job
+                        raise AssertionError(job)
+                    finish7('manualBackup');snap=employee7()['snapshots53'][0]['taskId']
+                    scoped('snapshotVerify',id=key,snapshot=snap,requestId=secrets.token_hex(16));cycle()
+                    assert employee7()['snapshots53'][0]['validation']=='verified'
+                    snapshot_start=docker('inspect','-f','{{.State.StartedAt}}',ids[0])
+                    assert snapshot_start!=started and employee7()['status']=='running'
+                    started=snapshot_start
+                    print('PASS snapshot before key and policy change',snap)
+                if rotate7:
+                    assert docker('inspect','-f','{{.State.StartedAt}}',ids[0])==started
+                    cut=rotation_check()
+                    cold_start=docker('inspect','-f','{{.State.StartedAt}}',ids[0])
+                    assert cold_start!=started and address(ids[0])==source_ip
+                    started=cold_start
+                    print('PASS signed key revision, retired key rejected, restart baseline renewed')
+                if auth7:
+                    policy60(cycle,1,[]);kb('未配置')
+                    scoped('pause',id=key);state('paused')
+                    guard=finish7('restoreProtect',snapshot=snap)
+                    scoped('restoreStage',id=key,requestId=guard);cycle()
+                    stage=employee7()['rollout']['restoreStage'];assert stage['status']=='verified',stage
+                    scoped('restoreAudit',id=key,requestId=guard,auditId=secrets.token_hex(16));cycle()
+                    checked=employee7()['rollout']['restoreStage']['audit']
+                    assert checked['status']=='failed' and checked['error']=='AUTH_DRIFT',checked
+                    for op in ('restoreMerge','restoreSwitch'):
+                        try:scoped(op,id=key,requestId=guard)
+                        except RuntimeError as err:assert 'STALE' in str(err),err
+                        else:raise AssertionError('authorization bypass '+op)
+                    assert docker('inspect','-f','{{.State.Status}} {{.HostConfig.RestartPolicy.Name}}',stage['candidate'])=='created no'
+                    scoped('resume',id=key);state('running');saved=employee7()
+                    assert saved['keyRevision']==1 and saved['kbRevision']==2 and not saved['kbLibraries']
+                    assert inspect_grant(ids[0])[0]==hashlib.sha256(replacement.encode()).hexdigest()
+                    kb('未配置');send_probe('after');expect(questions['after'],nonce+'-after')
+                    labels=[x.split()[1] for x in events()];assert not {'denied','unexpected'}.intersection(labels) and labels.count('manual')==3 and labels.count('identity')==6 and labels.count(nonce+'-after')==1,labels
+                    print('PASS AUTH_DRIFT, merge and switch refused, old candidate never started, current key works, KB stays revoked',questions['after']);return
+                print('PASS before migration IM and KB',source_ip)
+            before=inspect_grant(ids[0]);assert before[0]==hashlib.sha256((replacement if rotate7 else args['apiKey']).encode()).hexdigest()
+            (private/'wrap3').write_bytes(secrets.token_bytes(32))
+            wrong=docker('run','--rm','-i','--network','none','--entrypoint','node','-v',str(private/'wrap3')+':/run/secrets/de_slot_wrap:ro',server,'/enterprise/grant16.mjs','public',stdin=b'{}')
+            assert wrong not in (public,pub2);pubfile.write_text(wrong)
+            rejected=scoped('nodeMigrate',id=key,targetNode=dest_id,requestId=secrets.token_hex(16))
+            assert rejected['stage']=='preparing'
+            for _ in range(5):
+                dest_cycle();old=scoped('state')['employees'][0]
+                if old['migration']['stage']=='cancelled':break
+                assert old['migration']['stage']=='preparing'
+            assert old['migration']['stage']=='cancelled' and old['migration']['errorCode']=='TARGET_GRANT_INVALID',old['migration']
+            cycle();assert inspect_grant(ids[0])==before and old['nodeId']==node_id
+            assert docker('inspect','-f','{{.State.StartedAt}}',ids[0])==started
+            assert not docker('ps','-aq','--filter','label=de.node='+dest_id)
+            print('PASS wrong recipient cancelled before pause, unchanged source epoch and grant, no destination worker')
+            pubfile.write_text(pub2)
+            grant_ui('rejected');cycle();dest_cycle()
+            move=grant_ui('external');req=dict(id=key,targetNode=dest_id,requestId=move.pop('requestId'))
+            assert move['stage']=='preparing' and scoped('nodeMigrate',**req)==move
+            for tick in range(20):
+                dest_cycle();item=scoped('state')['employees'][0];stage=item['migration']['stage'];print('external stage',stage)
+                if stage=='copying':grant_ui('copying')
+                if continuity60 and stage=='copying' and 'during' not in questions:
+                    assert docker('inspect','-f','{{.State.Status}}',ids[0])=='exited'
+                    # Docker can recycle the stopped source IP. Reserve it on an idle QA container.
+                    if not rollback60:
+                        hold=launch('reserved-source','--ip',source_ip,'--entrypoint','python3',server,'-IB','-c','import time;time.sleep(480)')
+                        assert address(hold)==source_ip
+                    boundary=len(events());send_probe('during');assert not any(x.get('quote')==questions['during'] for x in chat('history')['rows'])
+                    print('PASS message queued while source stopped')
+                if stage=='copying' and rollback60:
+                    assert docker('inspect','-f','{{.State.Status}} {{.HostConfig.RestartPolicy.Name}}',ids[0])=='exited no'
+                    assert not docker('ps','-aq','--filter','label=de.node='+dest_id)
+                    (private/'wrap2').write_bytes((private/'wrap3').read_bytes())
+                    print('INJECT changed target wrap after source stopped')
+                    cycle();dest_cycle();failed=scoped('state')['employees'][0]
+                    assert failed['migration']['stage']=='isolating' and failed['migration']['errorCode']=='TARGET_GRANT_INVALID',failed['migration']
+                    target_id=docker('ps','-aq','--filter','label=de.node='+dest_id);assert target_id
+                    def inactive():assert docker('inspect','-f','{{.State.Status}} {{.HostConfig.RestartPolicy.Name}}',target_id)=='created no'
+                    inactive();cycle();assert docker('inspect','-f','{{.State.Status}}',ids[0])=='exited'
+                    print('PASS source stays stopped until target isolation receipt')
+                    dest_cycle();observed=scoped('state')['employees'][0]['migration'];assert observed['stage']=='restoring',observed
+                    cycle();restored=scoped('state')['employees'][0];inactive()
+                    assert restored['status']=='running' and restored['nodeId']==node_id and restored['migration']['stage']=='cancelled',restored['migration']
+                    assert restored['migration']['errorCode']=='TARGET_GRANT_INVALID' and inspect_grant(ids[0])==before
+                    assert scoped('nodeMigrate',**req)['stage']=='cancelled'
+                    scoped('pause',id=key);cycle();assert scoped('state')['employees'][0]['status']=='paused'
+                    scoped('resume',id=key);cycle();assert scoped('state')['employees'][0]['status']=='running';inactive()
+                    grant_ui('recovered')
+                    if continuity60:verify_business(cycle,ids[0])
+                    print('PASS signed fence then original container resumed, epoch and grant unchanged, replay cancelled, source pause/resume');return
+                if stage in ('complete','unknown','cancelled'):break
+                if stage=='preparing':assert item['status']=='running'
+                cycle()
+            assert stage=='complete' and item['nodeId']==dest_id and item['status']=='running',item['migration']
+            new=docker('ps','-q','--filter','label=de.node='+dest_id).splitlines();assert len(new)==1
+            after=inspect_grant(new[0]);assert after[0]==before[0] and after[1]!=before[1] and after[2]!=before[2] and after[3]=='running'
+            assert docker('inspect','-f','{{.State.Status}} {{.HostConfig.RestartPolicy.Name}}',ids[0])=='exited no'
+            scoped('pause',id=key);dest_cycle();assert scoped('state')['employees'][0]['status']=='paused'
+            scoped('resume',id=key);dest_cycle();assert scoped('state')['employees'][0]['status']=='running'
+            grant_ui('completed')
+            if continuity60:verify_business(dest_cycle,new[0])
+            print('PASS target grant opened, same employee key, new envelope and IM epoch, source fenced, destination pause/resume');return
+        try:scoped('nodeMigrate',id=key,targetNode=dest_id,requestId=secrets.token_hex(16))
+        except RuntimeError as err:assert 'NODE_MODEL_UNAVAILABLE' in str(err),str(err)
+        else:raise AssertionError('external cutover opened prematurely')
+        def verify_target(want):
+            job=scoped('migrationPreflight',id=key,targetNode=dest_id,verifyRecipient=True)
+            assert set(job)=={'probeId','canMove'} and not job['canMove']
+            def read_probe():return scoped('migrationPreflight',id=key,targetNode=dest_id,probeId=job['probeId'])
+            assert read_probe()['status']=='pending'
+            docker('exec',dest,'/node','-server','https://server:8080','-state','/destination','-ca','/ca','-enroll','/destination/invite','-policy','/destination/policy','-once')
+            reply=read_probe();assert reply['status']==want and not reply['canMove'],reply
+            if want=='failed':assert reply['error']=='TARGET_GRANT_INVALID'
+            print('PASS signed recipient check',want)
+        (private/'wrap3').write_bytes(secrets.token_bytes(32))
+        wrong=docker('run','--rm','-i','--network','none','--entrypoint','node','-v',str(private/'wrap3')+':/run/secrets/de_slot_wrap:ro',server,'/enterprise/grant16.mjs','public',stdin=b'{}')
+        assert wrong not in (public,pub2);pubfile.write_text(wrong);verify_target('failed')
+        pubfile.write_text(pub2);verify_target('ready')
+        cycle();employee=scoped('state')['employees'][0]
+        assert not employee.get('migration') and employee['status']=='running' and employee['nodeId']==node_id
+        assert args['apiKey'] not in json.dumps(employee) and docker('inspect','-f','{{.State.StartedAt}}',ids[0])==started
+        assert not docker('ps','-aq','--filter','label=de.node='+dest_id)
+        print('PASS distinct recipients, missing/reused denied, Chrome reseal preview only, source unchanged and no model request');return
     if external:
         marker=docker('exec',ids[0],'python3','-B','-c',"import json,hashlib; b=json.load(open('/data/control.json'))['boot'];assert b['weyToken'] and b['dshWorkspace'] and len(b['sealedGrant']['ephemeral'])==64;print(hashlib.sha256(open('/run/secrets/de_slot_wrap','rb').read()).hexdigest())")
         assert marker==__import__('hashlib').sha256((private/'wrap').read_bytes()).hexdigest()
@@ -980,22 +1363,6 @@ assert hmac.compare_digest(raw,sys.stdin.buffer.read())""",stdin=replacement.enc
         print('PASS signed revocation from running and paused, duplicate, resume refused, grant stays paused')
         print('PASS node-specific sealed employee key, activation, pause and resume; no external model traffic');return
     if group25:
-        import hashlib,hmac
-        peer_id=scoped('createMember',name='同事',department=dep)['id']
-        assert scoped('bindWey',id=member['id'],orgId='OrgQA',userId='OwnerQA')['sync']=='synced'
-        subject=hashlib.sha256(b'wey:OrgQA:OwnerQA').hexdigest()
-        revision='init'
-        revision=chat('me')['revision']
-        def native(path,body=None):
-            op='POST' if body is not None else 'GET'
-            msg=subject+'.'+revision+'.'+str(int(time.time()))
-            token=msg+'.'+hmac.new(env['DE_IM_SIGNING_KEY'].encode(),(msg+'.api').encode(),'sha256').hexdigest()
-            if path=='/sync':token=env['DE_INTERNAL_TOKEN']
-            script="""const a=JSON.parse(require('fs').readFileSync(0,'utf8'));fetch(a.url,{method:a.op,headers:{'Authorization':'Bearer '+a.token,'Content-Type':'application/json'},body:a.body?JSON.stringify(a.body):undefined}).then(async r=>{if(!r.ok)throw Error('HTTP '+r.status);console.log(JSON.stringify(await r.json()))})"""
-            url='http://127.0.0.1:'+('8080' if path=='/sync' else '8090')+path
-            return json.loads(docker('exec','-i',im,'node','-e',script,stdin=json.dumps(dict(url=url,op=op,body=body,token=token)).encode()))
-        room=native('/api/conversations',dict(title='QA',members=[key,peer_id]))['id']
-        room_path='/api/conversations/'+room
         def send(label):return native(room_path+'/messages',dict(clientId=label,body='@'+args['name']+' NODE-PROBE '+label))['id']
         def answer(mid):return [x for x in native(room_path+'/messages') if x.get('quotedMessageId')==mid and x['authorId']==key]
         def expect_one(label,text,who):
@@ -1158,14 +1525,43 @@ assert hmac.compare_digest(raw,sys.stdin.buffer.read())""",stdin=replacement.enc
         assert not external
         target=scoped('nodeInvite',name='QA destination')
         dest_id=target['nodeId']
-        dest=launch('dest','--user','0','--entrypoint','python3','--cap-drop','ALL','--security-opt','no-new-privileges','-v','/var/run/docker.sock:/var/run/docker.sock','-v',str(private/'wrap')+':'+wrap+':ro','-v',str(home/'ca')+':/ca:ro','-v',str(ROOT/'dist/rc53/de-node-inspect' if inspect53 else ROOT/'dist/rc53/de-node-reconcile' if switch53 else ROOT/'dist/rc53/de-node-merge' if merge53 else ROOT/'dist/rc53/de-node-audit' if compare53 else ROOT/'dist/rc53/de-node-stage' if stage53 else ROOT/'dist/rc53/de-node-manual' if manual53 else ROOT/'dist/rc53/de-node' if audit53 else ROOT/'dist/rc51/de-node' if image51 or verify51 or batch52 else ROOT/'dist/rc44/de-node' if auto51 or monitor44 else ROOT/'dist/node20'/('de-node-rc42' if pool42 else 'de-node-rc4apply' if apply4 else 'de-node-rc4snap' if snap4 else 'de-node-rc4' if probe4 else 'de-node-kb27' if kb27 else 'de-node-life25' if life or load25 else 'de-node-claim23' if cutover else 'de-node-copy23' if copy23 else 'de-node-freeze23' if freeze else 'de-node-n2'))+':/node:ro',server,'-B','-c','import time;time.sleep(1800)' if soak else 'import time;time.sleep(600)') if copy23 else agent
+        dest=launch('dest','--user','0','--entrypoint','python3','--cap-drop','ALL','--security-opt','no-new-privileges','-v','/var/run/docker.sock:/var/run/docker.sock','-v',str(private/'wrap')+':'+wrap+':ro','-v',str(home/'ca')+':/ca:ro','-v',str(ROOT/'dist/rc6/qa-miss' if miss60 else binaries/'rc6/de-node-rollback' if rc60 or ops7 else ROOT/'dist/rc53/de-node-inspect' if retention53 or inspect53 else ROOT/'dist/rc53/de-node-reconcile' if switch53 else ROOT/'dist/rc53/de-node-merge' if merge53 else ROOT/'dist/rc53/de-node-audit' if compare53 else ROOT/'dist/rc53/de-node-stage' if stage53 else ROOT/'dist/rc53/de-node-manual' if manual53 else ROOT/'dist/rc53/de-node' if audit53 else ROOT/'dist/rc51/de-node' if image51 or verify51 or batch52 else ROOT/'dist/rc44/de-node' if auto51 or monitor44 else ROOT/'dist/node20'/('de-node-rc42' if pool42 else 'de-node-rc4apply' if apply4 else 'de-node-rc4snap' if snap4 else 'de-node-rc4' if probe4 else 'de-node-kb27' if kb27 else 'de-node-life25' if life or load25 else 'de-node-claim23' if cutover else 'de-node-copy23' if copy23 else 'de-node-freeze23' if freeze else 'de-node-n2'))+':/node:ro',server,'-B','-c','import time;time.sleep(1800)' if soak or ops7 else 'import time;time.sleep(600)') if copy23 else agent
         assert isinstance(config['env'],dict)
         packet=dict(invite={k:target[k] for k in ('tenantId','nodeId','token')},policy=dict(config,env=dict(config['env'],DE_INTERNAL_TOKEN=secrets.token_hex(32))))
         docker('exec','-i',dest,'python3','-IB','-c',"import os,json,sys;os.umask(0o077);os.mkdir('/destination');[json.dump(v,open('/destination/'+k,'x')) for k,v in json.load(sys.stdin).items()]",stdin=json.dumps(packet).encode())
         docker('exec',dest,'/node','-server','https://server:8080','-state','/destination','-ca','/ca','-enroll','/destination/invite','-once')
         request=dict(id=key,targetNode=target['nodeId'],requestId=secrets.token_hex(16))
-        if resume23:docker('exec',ids[0],'python3','-IB','-c',"import os;open('/data/qa-transfer','xb').write(os.urandom(280000))")
-        move=scoped('nodeMigrate' ,**request);assert move['stage']=='pausing'
+        if resume23:
+            digest_script="import hashlib;print(hashlib.sha256(open('/data/qa-transfer','rb').read()).hexdigest())"
+            docker('exec',ids[0],'python3','-IB','-c',"import os;open('/data/qa-transfer','xb').write(os.urandom(280000))")
+            before_digest=docker('exec',ids[0],'python3','-IB','-c',digest_script)
+            assert len(before_digest)==64
+        def click60(action):
+            payload=dict(url=url,ca=(home/'ca').read_text(),tenant=tenant,password=password,id=key,target=dest_id,action=action)
+            return json.loads(sp.check_output(['node','qa/validation/node20/real60.cjs'],cwd=ROOT,input=json.dumps(payload).encode(),timeout=65))
+        if rc60:
+            cycle();info=click60('preflight');assert info['sourceNode']==node_id and info['targetNode']==dest_id and info['imageId']==worker
+            source=scoped('state')['employees'][0];assert not source.get('migration') and source['status']=='running'
+            print('PASS Chrome preflight, source still running and no migration record')
+            source_start=docker('inspect','-f','{{.State.StartedAt}}',ids[0])
+            move=click60('move');request['requestId']=move.pop('requestId')
+            assert move['stage']=='preparing' and scoped('nodeMigrate',**request)==move,move
+            cycle();assert scoped('state')['employees'][0]['status']=='running'
+            docker('exec',dest,'/node','-server','https://server:8080','-state','/destination','-ca','/ca','-policy','/destination/policy','-once')
+            assert docker('inspect','-f','{{.State.StartedAt}}',ids[0])==source_start
+            move=scoped('nodeMigrate',**request)
+            if bad60:
+                item=scoped('state')['employees'][0];assert item['migration']['errorCode']=='IMAGE_DIGEST' and item['status']=='running',item['migration']
+                mid60=chat('send',text='NODE-PROBE after refusal')['id']
+                for _ in range(40):
+                    hits=[x for x in chat('history')['rows'] if x['quote']==mid60 and x['author']==key]
+                    if hits:break
+                    time.sleep(.6)
+                assert len(hits)==1 and not docker('ps','-aq','--filter','label=de.node='+dest_id)
+                print('PASS corrupt archive denied before pause, live source replied once');return
+            print('PASS target image prepared before source pause, simulated lookup miss:',miss60)
+        else:move=scoped('nodeMigrate',**request)
+        assert move['stage']=='pausing'
         assert scoped('nodeMigrate',**request)==move
         try:scoped('resume',id=key)
         except RuntimeError as ex:assert 'NODE_BUSY' in str(ex)
@@ -1176,7 +1572,9 @@ assert hmac.compare_digest(raw,sys.stdin.buffer.read())""",stdin=replacement.enc
         if freeze:
             cycle()
             finished=scoped('state')['employees'][0]
-            assert finished['nodeId']==node_id and finished['migration']==dict(item['migration'],stage='copying' if copy23 else 'stopped'),finished['migration']
+            initial:dict=dict(item['migration'],stage='copying' if copy23 else 'stopped')
+            if copy23:initial['transfer']=dict(phase='upload',received=0,servedThrough=0,total=None)
+            assert finished['nodeId']==node_id and finished['migration']==initial,finished['migration']
             assert docker('inspect','-f','{{.State.Status}} {{.HostConfig.RestartPolicy.Name}}',ids[0])=='exited no'
             assert scoped('nodeMigrate',**request)['stage']==finished['migration']['stage']
             if copy23:
@@ -1190,13 +1588,17 @@ assert hmac.compare_digest(raw,sys.stdin.buffer.read())""",stdin=replacement.enc
                     assert indices()==[0,1,2],indices()
                     warning=scoped('state')['employees'][0]['migration']
                     assert warning.get('stalled') and warning['stage']=='copying' and warning['errorCode']==('UPLOAD_TIMEOUT' if side=='up' else 'DOWNLOAD_TIMEOUT'),warning
-                    print('PASS simulated idle clock',warning['errorCode'])
+                    report=warning['transfer'];assert report['received' if side=='up' else 'servedThrough']==3,report
+                    if rc60:click60(side)
+                    print('PASS simulated idle clock',warning['errorCode'],report)
                     docker('restart','-t','1',node)
                     fn();parts=indices();assert parts[:4]==[0,1,2,2] and parts[3:]==list(range(2,len(parts)-1)),parts
                     print('PASS lost response and agent restart',side,parts,flush=True)
                 if resume23:interrupt(cycle,agent,'up')
                 else:cycle()
-                assert scoped('state')['employees'][0]['migration']==finished['migration']
+                progress=scoped('state')['employees'][0]['migration'];transfer=progress['transfer']
+                assert progress==dict(finished['migration'],transfer=transfer)
+                assert transfer['phase']=='download' and transfer['received']==transfer['total']>0 and transfer['servedThrough']==0,transfer
                 def target_cycle():docker('exec',dest,'/node','-server','https://server:8080','-state','/destination','-ca','/ca','-policy','/destination/policy','-once')
                 if abort23:
                     cancel=dict(id=key,migrationId=move['migrationId'])
@@ -1206,7 +1608,7 @@ assert hmac.compare_digest(raw,sys.stdin.buffer.read())""",stdin=replacement.enc
                         else:raise AssertionError('expected lost import receipt')
                         target_id=docker('ps','-aq','--filter','label=de.node='+dest_id)
                         assert target_id and docker('inspect','-f','{{.State.Status}} {{.HostConfig.RestartPolicy.Name}}',target_id)=='created no'
-                    result=scoped('nodeAbortMigration',**cancel);assert result['stage']==('isolating' if claimed else 'restoring')
+                    result=click60('abort') if rc60 else scoped('nodeAbortMigration',**cancel);assert result['stage']==('isolating' if claimed else 'restoring')
                     assert scoped('nodeAbortMigration',**cancel)==result
                     if claimed:
                         cycle();assert docker('inspect','-f','{{.State.Status}}',ids[0])=='exited'
@@ -1275,6 +1677,9 @@ assert hmac.compare_digest(raw,sys.stdin.buffer.read())""",stdin=replacement.enc
                     done=scoped('state')['employees'][0]
                     assert done['migration']['stage']=='complete' and done['status']=='running' and done['nodeId']==dest_id,done['migration']
                     assert scoped('nodeMigrate',**request)['stage']=='complete'
+                    if resume23:
+                        assert docker('exec',new[0],'python3','-IB','-c',digest_script)==before_digest
+                        print('PASS transfer byte digest after upload and download restart',before_digest)
                     after=chat('send',text='NODE-PROBE after')['id']
                     for _ in range(55):
                         rows=chat('history')['rows']
@@ -1318,5 +1723,5 @@ if __name__=='__main__':
             docker('network','rm',tag+'-im')
             private=Path(tmp+'-private')
             if private.exists():
-                for item in ('wrap','wrap2','edge.key','edge.crt'):(private/item).unlink(missing_ok=True)
+                for item in ('wrap','wrap2','wrap3','peer.crt','peer.key','edge.key','edge.crt'):(private/item).unlink(missing_ok=True)
                 private.rmdir()

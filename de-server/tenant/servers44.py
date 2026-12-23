@@ -33,14 +33,16 @@ class Servers:
             db.execute('UPDATE server_jobs44 SET stage=?,error=?,updated=?,node=coalesce(?,node),probe=coalesce(?,probe) WHERE id=?',
                        (stage,error,now(),node,json.dumps(report) if report else None,job))
 
-    def admitted(self,node):
+    def admitted(self,node,*,prepare=False):
         with self.org._tx() as db:
             job=db.execute('SELECT stage FROM server_jobs44 WHERE node=? ORDER BY rowid DESC LIMIT 1',(node,)).fetchone()
             if not job:return True
             row=db.execute('SELECT seq,seen,report,revoked FROM nodes20 WHERE id=?',(node,)).fetchone()
             if not row or row['revoked'] or not row['seen'] or not 0<=now()-row['seen']<45 or row['seq']<2:return False
             report=json.loads(row['report'] or '{}')
-            return job['stage'] in ('waiting','ready','unknown') and report.get('ready') is True and report.get('dockerStatus')=='running'
+            if report.get('dockerStatus')!='running':return False
+            if prepare and job['stage']=='ready' and report.get('migrationImage') is True and report.get('imageMissing') is True:return True
+            return job['stage'] in ('waiting','ready','unknown') and report.get('ready') is True
 
     def overview(self,token):
         check(self.org.auth(token)['role']=='platform','FORBIDDEN')

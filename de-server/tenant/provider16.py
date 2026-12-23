@@ -130,6 +130,21 @@ class Provider:
         with self.fleet.transaction() as db:
             return bool(db.execute('SELECT 1 FROM employee_grants16 WHERE tenant=? AND employee=? AND fingerprint=?',(tenant,employee,fp)).fetchone())
 
+    def migration_packet(self,tenant,employee,target_node):
+        # Read custody, never an old worker's local wrapping secret. No grant mutation.
+        slot=self.fleet.get(tenant,employee);profile=slot['profile']
+        if slot['modelGrant']!='granted' or slot['status'] not in ('running','paused'):raise ValueError('FORBIDDEN')
+        source=profile.get('nodeId')
+        if not source or source==target_node:raise ValueError('ASSIGNMENT_MISMATCH')
+        if profile.get('modelName')!=MODEL or not profile.get('weyEndpoint'):raise ValueError('NODE_MODEL_UNAVAILABLE')
+        current=self.execution_recipient(tenant,source)
+        if current!=profile.get('nodeRecipient'):raise ValueError('NODE_KEY_DRIFT')
+        target=self.execution_recipient(tenant,target_node)
+        if not target or target==current:raise ValueError('NODE_KEY_REUSE')
+        packet=self.grant(tenant,employee,profile['weyEndpoint'])
+        destination=dict(profile,nodeId=target_node,nodeRecipient=target)
+        return target,self.node_grant(tenant,employee,destination,packet)
+
     def node_grant(self,tenant,employee,profile,packet):
         target=self.execution_recipient(tenant,profile['nodeId'])
         if target!=profile['nodeRecipient']:raise ValueError('NODE_KEY_DRIFT')

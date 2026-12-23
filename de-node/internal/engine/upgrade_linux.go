@@ -19,6 +19,14 @@ func (c *Client) CheckReplacement(ctx context.Context, a Assignment, expected, t
 	}
 	return c.inspectTarget(ctx, target)
 }
+
+// CheckMigrationImage accepts only the image fixed by the local execution policy.
+func (c *Client) CheckMigrationImage(ctx context.Context, image string) string {
+	if image != c.cfg.ImageID {
+		return "NODE_IMAGE_DRIFT"
+	}
+	return c.inspectTarget(ctx, image)
+}
 func (c *Client) inspectTarget(ctx context.Context, target string) string {
 	var img struct {
 		ID, Os, Architecture string

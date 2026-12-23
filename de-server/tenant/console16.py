@@ -34,6 +34,7 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
     from provision16 import Provision
     control = Provision(data)
     migrations=None
+    retention=None
     schedules=None
     batches=None
     checks=None
@@ -54,16 +55,16 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
                 raise ValueError('IM_CHECK_UNAVAILABLE') from None
         tasks.identity_check=identity_check
         deployment=Placement(control.fleet,tasks,os.environ['DE_NODE_IMAGE'])
-        def eligible(n):
+        def eligible(n,prepare=False):
             r=n['report']
-            return n['status']=='online' and servers.admitted(n['nodeId']) and r.get('dockerStatus')=='running' and r['memoryAvailable']>=536870912 and r['diskAvailable']>=1073741824
-        def choose(tenant,requested=None):
+            return n['status']=='online' and servers.admitted(n['nodeId'],prepare=prepare) and r.get('dockerStatus')=='running' and r['memoryAvailable']>=536870912 and r['diskAvailable']>=1073741824
+        def choose(tenant,requested=None,*,prepare=False):
             pool=nodes.available(tenant)
             if requested is not None:pool=[n for n in pool if n['nodeId']==requested]
             if not pool:raise ValueError('NODE_UNASSIGNED')
             if not any(n['status']=='online' for n in pool):raise ValueError('NODE_OFFLINE')
             if not any(n['status']=='online' and n['report'].get('dockerStatus')=='running' for n in pool):raise ValueError('NODE_ENGINE_OFFLINE')
-            candidates=[n for n in pool if eligible(n)]
+            candidates=[n for n in pool if eligible(n,prepare)]
             if not candidates:raise ValueError('NO_CAPACITY')
             return max(candidates,key=lambda n:(n['report']['memoryAvailable'],n['report']['diskAvailable']))['nodeId']
         def allocate(tenant,node):
@@ -96,8 +97,14 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
         batches=Batches(checks,available52)
         from schedule53 import Schedules
         schedules=Schedules(checks,available52)
+        from retention53 import Retention
+        retention=Retention(checks)
         from migration23 import Migrations
-        migrations=Migrations(deployment,allocate)
+        def prepare_target(t,node):
+            choose(t,node,prepare=True)
+            return deployment.image
+        migrations=Migrations(deployment,prepare_target)
+        migrations.ready_target=allocate
     # No live migration entry until the copy/activation phases are available.
     if migrations:
         if os.getenv('DE_MIGRATION_MODE')=='isolated-cutover-test':
@@ -108,6 +115,9 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
                     {'Content-Type':'application/json','Authorization':'Bearer '+transfer_key})
                 with urlopen(req,timeout=8) as reply:return json.load(reply)
             migrations.rotate=rotate
+        migrations.allow_rebind=bool(migrations.rotate and os.getenv('DE_RC6_REBIND')=='isolated-test')
+        migrations.require_image=True
+        migrations.grant_probe=control.provider.migration_packet
         migrations.copy_enabled=bool(migrations.rotate or os.getenv('DE_MIGRATION_MODE')=='isolated-copy-test')
         migrations.freeze_enabled=migrations.copy_enabled or os.getenv('DE_MIGRATION_MODE')=='isolated-freeze-test'
     migration_qa=bool(migrations and (migrations.freeze_enabled or os.getenv('DE_MIGRATION_MODE')=='isolated-pause-test'))
@@ -198,19 +208,20 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
         if op in ('nodeInstall','nodeInstallList','nodeInstallRetry'):
             if not installations:raise ValueError('INSTALL_DISABLED')
             return installations.admin(token,op,body)
-        if checks and op not in ('snapshotUpgrade','checkUpgrade') and isinstance(body.get('id'),str) and op in ('nodeMigrate','replaceKey','archiveEmployee','kbPolicy','retryKnowledge','pause','resume','retire','grantModel','revokeModel','retry'):
+        if checks and op not in ('snapshotUpgrade','checkUpgrade') and isinstance(body.get('id'),str) and op in ('migrationPreflight','nodeMigrate','replaceKey','archiveEmployee','kbPolicy','retryKnowledge','pause','resume','retire','grantModel','revokeModel','retry'):
             scope=org.scoped_operator(token,body)['tenant']
             if checks.busy(scope,body['id']):raise ValueError('NODE_BUSY')
             if op=='resume':
                 current=checks.p.state(scope,body['id'])
                 if current and current['operation']=='restoreSwitch':checks.verify_im(scope,body['id'],current,control.fleet.get(scope,body['id']))
-        if op in ('nodeMigrate','nodeAbortMigration'):
+        if op in ('migrationPreflight','nodeMigrate','nodeAbortMigration'):
             if not migration_qa or not migrations:raise ValueError('MIGRATION_DISABLED')
             tenant=org.scoped_operator(token,body)['tenant']
             if tenant in bridge.pending():raise ValueError('SYNC_PENDING')
             if not isinstance(body.get('id'),str):raise ValueError('INVALID_REQUEST')
             slot=control.fleet.get(tenant,body['id'])
             if not any(m['id']==slot['owner'] and m['active'] for m in bridge.snapshot(tenant)['members']):raise ValueError('FORBIDDEN')
+            if op=='migrationPreflight':return migrations.preflight(tenant,body)
             revision+=1
             if op=='nodeAbortMigration':return migrations.abort(tenant,body)
             return migrations.begin(tenant,body)
@@ -241,6 +252,10 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
         if op=='setBaseUrl':
             if org.auth(token)['role']!='platform':raise ValueError('FORBIDDEN')
             return control.provider.configure(body)
+        if op in ('retentionSave','retentionPreview'):
+            tenant=org.scoped_operator(token,body)['tenant']
+            if not retention:raise ValueError('INVALID_REQUEST')
+            return retention.save(tenant,body) if op=='retentionSave' else retention.preview(tenant,body)
         if op=='backupSchedule':
             tenant=org.scoped_operator(token,body)['tenant']
             if not schedules:raise ValueError('INVALID_REQUEST')
@@ -354,6 +369,8 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
                 result['dynamicOnly']=not control.fleet.slots
                 result['assignedNodes']=len(inventory)
                 result['migrationEnabled']=migration_qa
+                result['externalGrantPreview']=migration_qa
+                if migration_qa:result['migrationNodes']=[dict(id=n['nodeId'],name=n['name']) for n in inventory if n['report'].get('migrationImage') and eligible(n,True)]
                 result['deploymentNodes']=[dict(id=n['nodeId'],name=n['name']) for n in inventory
                     if eligible(n)]
             result['employees'] = control.fleet.list(tenant)
@@ -366,6 +383,7 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
                     if governance:employee.update(governance.public(tenant,employee['id']))
                     if tasks and place:employee['snapshots53']=tasks.snapshot_history(tenant,employee['id'])
                     if checks and place:employee.update(checks.public(tenant,employee['id'],place))
+                    if retention and place:employee['retention53']=retention.get(tenant,employee['id'])
                     if schedules and place:schedules.annotate(tenant,employee)
                     if place:employee.update(taskId=place['task'],taskError=place['error'],taskStage=place['stage'])
                 elif employee['status']=='running':
@@ -416,12 +434,12 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
                 self.wfile.write(data)
                 return
             if self.path == '/health':
-                return self.reply(200, dict(service='DE-Server', version='2.0.0-beta.3',snapshotSchema=1))
+                return self.reply(200, dict(service='DE-Server', version='2.0.0',snapshotSchema=1))
             self.reply(404, dict(error='NOT_FOUND'))
 
         def do_POST(self):
             node=self.path in ('/node/register','/node/recover','/node/report','/node/poll','/node/receipt','/node/chunk','/node/image')
-            if (node or self.path.startswith('/api/server') or self.path.startswith('/api/nodeInstall') or self.path in ('/api/restoreInspect','/api/restoreSwitch','/api/restoreMerge','/api/restoreAudit','/api/restoreStage','/api/restoreProtect','/api/backupSchedule','/api/manualBackup','/api/snapshotVerify','/api/batchRetry','/api/batchUpgrade','/api/batchControl','/api/verifySource','/api/autoUpgrade','/api/nodeAccess','/api/applyUpgrade','/api/snapshotUpgrade','/api/checkUpgrade','/api/retryKnowledge','/api/kbPolicy','/api/replaceKey','/api/archiveEmployee','/api/nodeMigrate','/api/nodeAbortMigration','/api/nodeInvite','/api/nodeRevoke','/api/nodeList','/api/nodeProbe','/api/clientProfile')) and not isinstance(self.connection,ssl.SSLSocket):
+            if (node or self.path.startswith('/api/server') or self.path.startswith('/api/nodeInstall') or self.path in ('/api/retentionSave','/api/retentionPreview','/api/restoreInspect','/api/restoreSwitch','/api/restoreMerge','/api/restoreAudit','/api/restoreStage','/api/restoreProtect','/api/backupSchedule','/api/manualBackup','/api/snapshotVerify','/api/batchRetry','/api/batchUpgrade','/api/batchControl','/api/verifySource','/api/autoUpgrade','/api/nodeAccess','/api/applyUpgrade','/api/snapshotUpgrade','/api/checkUpgrade','/api/retryKnowledge','/api/kbPolicy','/api/replaceKey','/api/archiveEmployee','/api/migrationPreflight','/api/nodeMigrate','/api/nodeAbortMigration','/api/nodeInvite','/api/nodeRevoke','/api/nodeList','/api/nodeProbe','/api/clientProfile')) and not isinstance(self.connection,ssl.SSLSocket):
                 return self.reply(403,dict(error='NODE_TLS_REQUIRED'))
             if not node and not re.fullmatch('/api/[A-Za-z]+', self.path):
                 return self.reply(404, dict(error='NOT_FOUND'))

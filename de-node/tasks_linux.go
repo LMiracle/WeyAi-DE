@@ -141,7 +141,12 @@ func decodePoll(b []byte, node string) (*task, error) {
 			return nil, errTask
 		}
 		fields = append(fields, "boot")
-	case "pause", "resume", "resumeUpgrade", "state":
+	case "grantProbe":
+		if !exactObject(t.Boot, "scope", "packet", "recipient") {
+			return nil, errTask
+		}
+		fields = append(fields, "boot")
+	case "pause", "resume", "resumeUpgrade", "state", "migrationImage":
 	default:
 		return nil, errTask
 	}
@@ -302,7 +307,7 @@ func (n *nodeSession) poll(x *executor, ticks <-chan time.Time) error {
 			return errTask
 		}
 		switch t.Op {
-		case "activate", "pause", "resume", "state", "replaceKey", "kbPolicy", "resumeUpgrade", "upgradeCheck", "upgradeApply", "upgradeSnapshot", "snapshotVerify", "manualBackup", "restoreStage", "restoreAudit", "restoreMerge", "restoreSwitch", "restoreInspect":
+		case "activate", "pause", "resume", "state", "replaceKey", "kbPolicy", "resumeUpgrade", "upgradeCheck", "upgradeApply", "upgradeSnapshot", "snapshotVerify", "manualBackup", "restoreStage", "restoreAudit", "restoreMerge", "restoreSwitch", "restoreInspect", "migrationImage":
 		default:
 			return errTask
 		}
@@ -341,6 +346,38 @@ func (n *nodeSession) poll(x *executor, ticks <-chan time.Time) error {
 		if last.Employee != t.Employee || last.Assignment != t.Assignment {
 			return errTask
 		}
+	} else if t.Op == "grantProbe" {
+		r := receipt{ID: t.ID, Employee: t.Employee, Assignment: t.Assignment, Status: "failed", Code: "TARGET_GRANT_INVALID"}
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		if client, ok := x.engine.(*engine.Client); ok && t.Image == x.image && client.VerifyRecipient(ctx, engine.Assignment{TenantID: scope.Tenant, NodeID: scope.Node, EmployeeID: t.Employee, AssignmentID: t.Assignment, ImageID: t.Image}, t.Boot) == nil {
+			r.Status = "ready"
+			r.Code = ""
+		}
+		cancel()
+		n.id.Last = &r
+	} else if t.Op == "migrationImage" {
+		r := receipt{ID: t.ID, Employee: t.Employee, Assignment: t.Assignment, Status: "failed", Code: "NODE_IMAGE_DRIFT"}
+		if client, ok := x.engine.(*engine.Client); ok && x.image == t.Image {
+			check := func() string {
+				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				defer cancel()
+				return client.CheckMigrationImage(ctx, t.Image)
+			}
+			r.Code = check()
+			if r.Code == "TARGET_MISSING" {
+				r.Code = n.fetchImage(*t, t.Image, client, ticks)
+				if r.Code == "" {
+					r.Code = check()
+				}
+			}
+			if r.Code == "" {
+				if e := n.heartbeat(); e != nil {
+					return e
+				}
+				r.Status = "ready"
+			}
+		}
+		n.id.Last = &r
 	} else if t.Op == "restoreInspect" {
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		result := n.inspectSwitch(ctx, x, *t, scope)

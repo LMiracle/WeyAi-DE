@@ -14,11 +14,18 @@ import (
 
 const chunkSize = 45000
 
-type copyGrant struct{ Source, Target, Key, ContainerID, MigrationID string }
+type copyGrant struct {
+	Source, Target, Key, ContainerID, MigrationID, Epoch string
+	Grant                                                json.RawMessage
+}
 
 func grantFor(t task) (copyGrant, bool) {
 	var g copyGrant
-	if !exactObject(t.Boot, "source", "target", "key", "containerId", "migrationId") || json.Unmarshal(t.Boot, &g) != nil {
+	if t.Op == "import" && exactObject(t.Boot, "source", "target", "key", "containerId", "migrationId", "epoch", "grant") {
+		if json.Unmarshal(t.Boot, &g) != nil || g.Epoch == "" || !exactObject(g.Grant, "scope", "packet", "recipient") {
+			return g, false
+		}
+	} else if !exactObject(t.Boot, "source", "target", "key", "containerId", "migrationId") || json.Unmarshal(t.Boot, &g) != nil {
 		return g, false
 	}
 	_, e := hex.DecodeString(g.MigrationID)
@@ -167,7 +174,15 @@ func (n *nodeSession) copyTask(x *executor, t task, ticks <-chan time.Time) (rec
 				return r, nil
 			}
 			r.Container = target.ContainerID
-			if c.ImportEncrypted(ctx, a, r.Container, &buf, key, scope) != nil {
+			if len(g.Grant) > 0 {
+				err = c.ImportRebound(ctx, a, r.Container, &buf, key, scope, g.Epoch, g.Grant)
+				if err == engine.ErrTargetGrant {
+					r.Code = "TARGET_GRANT_INVALID"
+				}
+			} else {
+				err = c.ImportEncrypted(ctx, a, r.Container, &buf, key, scope)
+			}
+			if err != nil {
 				return r, nil
 			}
 			r.Status = "verified"

@@ -1,0 +1,40 @@
+{
+  "target": "v2.0.0",
+  "status": "FEATURE_FREEZE",
+  "baseline": "2.0.0-rc.7",
+  "releaseApproved": false,
+  "baseCommit": "5c55f3bbd578631832650c2bb17aebd85601836d",
+  "sourceTree": "2198bfd51b5e6458da610e3807239b4ae2c98196",
+  "archive": "WeyAi-DE-2.0.0-rc.7-qa.zip",
+  "sha256": "8d4b3f48609f1262e44335b2ee7ed80a2434c758ae21a26fce72300a9b4c18c6",
+  "installer": "1804123e1ae3f6c6e55400fec4d9fe24f8ef11b6b439842f0d99b2fce81edd8c",
+  "windowsKit": "433717b4622ce0a795e51d68b2e6add4b82ce46364678f8227e4f677343ac34c",
+  "node": "95cedb76b2fb68005096ef4763958fd3fec599d8c0712f8a0d67fdbabb4cd6d0",
+  "images": {
+    "server": "sha256:ccbced9b501f59d4b2afca688cb407ca696a35f54486b95efa20bfe571a76fa1",
+    "im": "sha256:e93c764058b8c2a9820582378d35650a567658dca1e936e0bf1007674045c5b7",
+    "worker": "sha256:bdd4848358acd1bbbe7b9d3297c3509311f099bf64593e488a61fd3579b21dc4",
+    "member": "sha256:e7b9598a460e26496bb54154c1cbc724f011c093dce28501ec82b9f2b419519e",
+    "candidate": "sha256:bd96060a1baf407cbf0ba79a8b546bd8837a41e884b8cdc1c9cc4cad8f1e7d43"
+  },
+  "evidence": {
+    "bundle1/mixed/result.log": "31e9934fe7431477585cc3304f38cab70d7c33d932620eac863d673dacbf25a6",
+    "bundle1/dual/result.log": "0aab54185f9ad34699893731646fbe72e39d5b452c3a584beb145d8602785f74",
+    "bundle1/desktop/result.log": "802e99aab6614d351c5a716a58a83f12978d93881f8677b6d78a8155bf42c49b",
+    "derc4723af5d209f7f.jsonl": "f80155c51b48d842b72dc1c0af306b923676b3c951688d762bc7f836bf10ee22",
+    "stable-hour1/result.log": "1bd9ace3b64d0668050826d4132da852aa33e8501e5b1f851e39cb68713e735a",
+    "maint1/result.log": "a060b5351fa2c1d6380e57ac051d294f531cd3e519e11518e3679f02031c2a1f",
+    "pause-green/result.log": "3637b02b30175b5bc78e8ba27dd04a4f48ebcd6ea699e0c9a98958be19acfe40",
+    "pause-unit/result.log": "813d1a501ae0b10372794a657e0f09bf0fa6a1773ed2f6ad6862b496f386ef52"
+  },
+  "deferred": [
+    "clean-windows-install-uninstall",
+    "independent-linux-host"
+  ],
+  "notApproved": [
+    "signing",
+    "publication",
+    "production-rollout",
+    "manual-acceptance"
+  ]
+}

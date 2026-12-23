@@ -108,6 +108,45 @@ class Transfers(unittest.TestCase):
         self.assertEqual(self.m.state(q.a,self.employee)['stage'],'unknown')
         self.assertIsNone(q.send(8)['task'])
 
+    def test_external_preflight_does_not_authorize_migration(self):
+        q=self.q;body={k:v for k,v in self.req.items() if k!='requestId'}
+        with self.f.transaction() as db:
+            profile=json.loads(db.execute('SELECT profile FROM slots WHERE id=?',(self.employee,)).fetchone()[0])
+            profile.update(modelName='openai/gpt-6.2-sol',weyEndpoint='https://fixture.invalid/v1',nodeRecipient='1'*64)
+            db.execute('UPDATE slots SET profile=? WHERE id=?',(json.dumps(profile),self.employee))
+        self.m.grant_probe=Mock(return_value=('2'*64,{'data':'hidden'}))
+        result=self.m.preflight(q.a,body)
+        self.assertTrue(result['resealed']);self.assertFalse(result['canMove'])
+        self.assertNotIn('hidden',json.dumps(result));self.assertNotIn('2'*64,json.dumps(result))
+        self.m.grant_probe.assert_called_once_with(q.a,self.employee,self.target)
+        q.tasks.prepare_recipient=Mock(return_value='3'*32)
+        probe=self.m.preflight(q.a,dict(body,verifyRecipient=True))
+        self.assertEqual(probe,{'probeId':'3'*32,'canMove':False})
+        self.assertEqual(q.tasks.prepare_recipient.call_args.args[-1]['scope'],[q.a,self.employee,'gpt-6.2-sol','https://fixture.invalid/v1'])
+        with self.assertRaisesRegex(ValueError,'NODE_MODEL_UNAVAILABLE'):self.m.begin(q.a,self.req)
+        self.assertIsNone(q.send(4)['task']);self.assertIsNone(self.m.state(q.a,self.employee))
+
+    def test_preflight_does_not_enqueue_and_rechecks(self):
+        q=self.q;body={k:v for k,v in self.req.items() if k!='requestId'}
+        with self.assertRaises(ValueError):self.m.preflight(q.b,body)
+        with self.assertRaises(ValueError):self.m.preflight(q.a,dict(body,targetNode=q.node))
+        result=self.m.preflight(q.a,body)
+        self.assertEqual((result['sourceNode'],result['targetNode'],result['imageId']),(q.node,self.target,fixtures.IMAGE))
+        self.assertIsNone(q.send(4)['task']);self.assertIsNone(self.m.state(q.a,self.employee))
+        self.allocate.side_effect=ValueError('NO_CAPACITY')
+        with self.assertRaisesRegex(ValueError,'NO_CAPACITY'):self.m.begin(q.a,self.req)
+        self.assertIsNone(q.send(5)['task']);self.assertEqual(self.p.state(q.a,self.employee)['stage'],'running')
+
+    def test_image_prepare_blocks_pause(self):
+        q=self.q;self.m.require_image=True
+        q.tasks.prepare_migration_image=Mock(return_value='image-task')
+        move=self.m.begin(q.a,self.req);self.assertEqual(move['stage'],'preparing')
+        self.assertIsNone(q.send(4)['task']);self.assertEqual(self.p.state(q.a,self.employee)['stage'],'running')
+        with unittest.mock.patch.object(q.tasks,'get',return_value=dict(status='failed',errorCode='IMAGE_DIGEST',nodeId=self.target,assignmentId='a',employeeId=self.employee)):
+            self.m.reconcile()
+        self.assertEqual(self.m.state(q.a,self.employee)['errorCode'],'IMAGE_DIGEST')
+        self.assertFalse(self.m.busy(q.a,self.employee));self.assertIsNone(q.send(5)['task'])
+
     def test_bad_target(self):
         q=self.q
         for data in [dict(self.req,targetNode=q.node),dict(self.req,tenantId=q.b),dict(self.req,extra=True)]:

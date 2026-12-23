@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WeyAi · 数字员工管理</title>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WeyAi · 数字员工管理 v2.0.0</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f2f5f8;color:#142b40;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;overflow-wrap:anywhere}header{background:#132c40;color:white;padding:16px 5%;display:flex;align-items:center;gap:12px;flex-wrap:wrap}header strong{font-size:20px;margin-right:auto}main{max-width:1100px;margin:auto;padding:20px}section,dialog{border:1px solid #d7e0e6;padding:22px;background:white;border-radius:14px;margin-bottom:18px}h1{font-size:25px}h2{font-size:18px;margin:0 0 16px}form,article,.line{display:flex;flex-wrap:wrap;gap:12px;align-items:end}article,.line{align-items:center;border-top:1px solid #e4e9ed;padding:14px 0;margin-top:12px}b{margin-right:auto}label{display:grid;gap:4px;flex:1 1 160px;min-width:0}input,select,button,textarea{font:inherit;min-height:44px;padding:8px 12px;border:1px solid #adbfcb;border-radius:8px;min-width:0;max-width:100%;background:white;color:inherit}button{cursor:pointer;color:#155c59;font-weight:600}form button{background:#08645e;color:white;border:none}button:hover{box-shadow:0 0 0 2px #71b9b0}button:disabled{opacity:.55;cursor:wait}small{color:#496277;font-size:14px}em{background:#e1f4ed;color:#126048;padding:4px 10px;border-radius:6px;font-style:normal}.danger,#error{color:#a12b26}details{width:100%}summary{cursor:pointer;padding:8px 0}dialog{margin:auto;width:min(490px,90%)}dialog input{width:100%;margin-bottom:14px}dialog::backdrop{background:#10273880}#login{max-width:480px;margin:12vh auto}#error{position:sticky;top:0;background:#fff1ed;z-index:2}#error:not(:empty){padding:14px}output{color:#185c54} [hidden]{display:none!important}
 #onboard fieldset{width:100%;min-width:0;border:1px solid #adbfcb;border-radius:8px}#onboard fieldset label{display:flex;align-items:center;gap:8px;min-height:44px}#pluginBox label{display:inline-flex;margin-right:16px}#onboard input[type=checkbox]{min-height:20px;width:20px;flex-shrink:0;accent-color:#08645e}
@@ -258,9 +258,9 @@ function clearScope(){
 }
 $('#tenantPicker').onchange=()=>task(async()=>{tenantId=$('#tenantPicker').value;clearScope();await refresh()});
 async function api(op,body={},global=false){if(!global&&!globalOps.has(op)&&tenantId)body={...body,tenantId};const res=await fetch((location.pathname.startsWith('/admin/')?'/admin/api/':'/api/')+op,{method:'POST',headers:{...(token?{Authorization:'Bearer '+token}:{}),'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await res.json();if(data.error==='SESSION_EXPIRED'){endSession();throw Error('SESSION_EXPIRED')}if(!res.ok)throw Error(data.error||res.status);return data}
-async function task(fn){if(busy)return;displayRevision++;busy=true;$('#tenantPicker').disabled=true;$('#error').textContent='';document.querySelectorAll('button').forEach(b=>b.disabled=true);try{await fn()}catch(e){$('#error').textContent=({PROFILE_ORIGIN:'请核对该企业已登记的 HTTPS 服务地址',PROFILE_KEY:'签发密钥不可用，请联系部署管理员',NODE_OFFLINE:'部署节点离线',NODE_MODEL_UNAVAILABLE:'节点不支持该模型或插件组合',NODE_KEY_UNAVAILABLE:'尚未核验节点加密公钥，请先配置',NODE_KEY_DRIFT:'节点加密公钥发生变化，请重新核验',NODE_BUSY:'节点任务尚未结束',LOGIN_FAILED:'账号或密码错误',LOGIN_LIMIT:'尝试次数过多，请一分钟后再试',LOGIN_UNAVAILABLE:'管理员尚未初始化，请联系部署人员',PASSWORD_UNCHANGED:'新密码不能与当前密码相同',MISMATCH:'两次输入的新密码不一致',FORBIDDEN:'没有操作权限',WORKSPACE_DENIED:'此企业或模型没有工作区授权，请核查加密下发配置',WORKSPACE_DRIFT:'运行实例工作区授权不符，请核查运行实例',PLUGIN_DENIED:'插件与当前模型不兼容',MODEL_DENIED:'当前企业未授权该模型，请先绑定模型或手动选择已授权模型',INVALID_BASE_URL:'请填写 HTTPS 地址，以 /v1 结尾，不含账号、查询参数或片段',ACCOUNT_BOUND:'该账号已绑定其他成员',ORG_CONFLICT:'企业绑定冲突，请检查企业 ID',KEY_IN_USE:'该密钥已绑定其他员工，请使用独立密钥',API_KEY_REQUIRED:'请填写员工专属 APIKey',ACTIVE_EMPLOYEES:'请先办理全部数字员工离职',KEY_UNAVAILABLE:'未挂载可用的模型密钥或加密密钥',KEY_UNCHANGED:'候选密钥与当前相同',STALE:'配置已变化，请重新查询',NODE_SCOPE_MISSING:'该节点尚未准备本企业隔离环境',NODE_UNASSIGNED:'当前企业未分配服务器，请在服务器资源池中授权',NODE_ENGINE_OFFLINE:'执行节点的 Docker 未运行',NODE_UPGRADE_REQUIRED:'节点需升级至 RC.4.2',NO_CAPACITY:'可用资源不足，请检查节点内存、磁盘或固定席位',NAME_IN_USE:'已有同名数字员工',SYNC_PENDING:'通讯录仍在同步，请稍后刷新'})[e.message]||'结果待核实，请刷新状态：'+e.message}finally{busy=false;$('#tenantPicker').disabled=false;document.querySelectorAll('button').forEach(b=>b.disabled=false)}}
+async function task(fn){if(busy)return;displayRevision++;busy=true;$('#tenantPicker').disabled=true;$('#error').textContent='';document.querySelectorAll('button').forEach(b=>b.disabled=true);try{await fn()}catch(e){$('#error').textContent=({PROFILE_ORIGIN:'请核对该企业已登记的 HTTPS 服务地址',PROFILE_KEY:'签发密钥不可用，请联系部署管理员',NODE_OFFLINE:'部署节点离线',NODE_MODEL_UNAVAILABLE:'节点不支持该模型或插件组合',NODE_KEY_UNAVAILABLE:'尚未核验节点加密公钥，请先配置',NODE_KEY_DRIFT:'节点加密公钥发生变化，请重新核验',NODE_KEY_REUSE:'目标与源节点使用相同密钥，请配置独立密钥',NODE_BUSY:'节点任务尚未结束',LOGIN_FAILED:'账号或密码错误',LOGIN_LIMIT:'尝试次数过多，请一分钟后再试',LOGIN_UNAVAILABLE:'管理员尚未初始化，请联系部署人员',PASSWORD_UNCHANGED:'新密码不能与当前密码相同',MISMATCH:'两次输入的新密码不一致',FORBIDDEN:'没有操作权限',WORKSPACE_DENIED:'此企业或模型没有工作区授权，请核查加密下发配置',WORKSPACE_DRIFT:'运行实例工作区授权不符，请核查运行实例',PLUGIN_DENIED:'插件与当前模型不兼容',MODEL_DENIED:'当前企业未授权该模型，请先绑定模型或手动选择已授权模型',INVALID_BASE_URL:'请填写 HTTPS 地址，以 /v1 结尾，不含账号、查询参数或片段',ACCOUNT_BOUND:'该账号已绑定其他成员',ORG_CONFLICT:'企业绑定冲突，请检查企业 ID',KEY_IN_USE:'该密钥已绑定其他员工，请使用独立密钥',API_KEY_REQUIRED:'请填写员工专属 APIKey',ACTIVE_EMPLOYEES:'请先办理全部数字员工离职',KEY_UNAVAILABLE:'未挂载可用的模型密钥或加密密钥',KEY_UNCHANGED:'候选密钥与当前相同',STALE:'配置已变化，请重新查询',NODE_SCOPE_MISSING:'该节点尚未准备本企业隔离环境',NODE_UNASSIGNED:'当前企业未分配服务器，请在服务器资源池中授权',NODE_ENGINE_OFFLINE:'执行节点的 Docker 未运行',NODE_UPGRADE_REQUIRED:'节点需升级至 RC.4.2',NO_CAPACITY:'可用资源不足，请检查节点内存、磁盘或固定席位',NAME_IN_USE:'已有同名数字员工',SYNC_PENDING:'通讯录仍在同步，请稍后刷新'})[e.message]||'结果待核实，请刷新状态：'+e.message}finally{busy=false;$('#tenantPicker').disabled=false;document.querySelectorAll('button').forEach(b=>b.disabled=false)}}
 function node(parent,tag,text){const el=document.createElement(tag);el.textContent=text;parent.append(el);return el}
-function action(row,label,fn,danger=false){const b=node(row,'button',label);if(danger)b.className='danger';b.onclick=()=>task(fn)}
+function action(row,label,fn,danger=false){const b=node(row,'button',label);if(danger)b.className='danger';b.onclick=()=>task(fn);return b}
 function select(el,rows){el.replaceChildren(...rows.map(r=>new Option(r.name,r.id)))}
 async function change(op,body){await api(op,body);await refresh()}
 async function refresh(){
@@ -353,8 +353,8 @@ renderVersions(s);
 for(const e of s.employees)$('#employees').append(employeeRow(s,e))}
 function migrationTargets(s,e){
  if(s.migrationEnabled!==true||!e.nodeId||e.status!=='running'||(e.runtimeStatus||e.status)!=='running'||e.taskStage==='pending'||
-    !s.localModels.includes(e.modelName)||e.modelName.startsWith('openai/')||s.remoteModels?.includes(e.modelName))return [];
- return (s.deploymentNodes||[]).filter(n=>n.id&&n.id!==e.nodeId);
+    (!(s.externalGrantPreview&&e.modelName==='openai/gpt-6.2-sol')&&(!s.localModels.includes(e.modelName)||e.modelName.startsWith('openai/')||s.remoteModels?.includes(e.modelName))))return [];
+ return (s.migrationNodes||s.deploymentNodes||[]).filter(n=>n.id&&n.id!==e.nodeId);
 }
 function renderBatch(s){
  const box=$('#batch52'),tenant=s.actor.tenant,b=s.batch52,people=s.employees;
@@ -432,19 +432,26 @@ for(const [name,pin] of Object.entries(s.versionCatalog||{})){
 }
 }
 function nodeSnapshot(s,e){
- return e.nodeId?JSON.stringify([e.nodeId,e.workerImage,e.schedule53,e.snapshots53,e.rollout,e.upgrade,e.snapshot,e.upgradeVersions,e.upgradeCheck,e.status,e.modelGrant,e.keyRevision,e.kbRevision,e.kbRetryTask,e.lifecycleOp,e.lifecycleError,e.modelName,e.taskStage,e.taskError,e.migration,s.deploymentNodes,migrationTargets(s,e).length]):'';
+ return e.nodeId?JSON.stringify([e.nodeId,e.workerImage,e.retention53,e.schedule53,e.snapshots53,e.rollout,e.upgrade,e.snapshot,e.upgradeVersions,e.upgradeCheck,e.status,e.modelGrant,e.keyRevision,e.kbRevision,e.kbRetryTask,e.lifecycleOp,e.lifecycleError,e.modelName,e.taskStage,e.taskError,e.migration,s.migrationNodes,s.deploymentNodes,migrationTargets(s,e).length]):'';
 }
 function migrationControls(row,s,e){
  const label=id=>{
-  const name=s.deploymentNodes?.find(n=>n.id===id)?.name;
+  const name=(s.migrationNodes||s.deploymentNodes)?.find(n=>n.id===id)?.name;
   return name?`${name}（${id}）`:id;
  };
  const m=e.migration;
  if(m){
-  const stages={isolating:'正在确认目标节点未启动',restoring:'正在恢复源节点',cancelled:'已取消迁移，源节点已恢复',pausing:'正在暂停',paused:'源节点已暂停',stopping:'正在停止源容器',stopped:'源容器已停机',copying:'正在复制',verified:'已校验',switching:'正在切换',activating:'正在激活',complete:'迁移完成',failed:'迁移失败',unknown:'迁移状态待确认'};
-  const stage=Object.hasOwn(stages,m.stage)?stages[m.stage]:stages.unknown;
+  const stages={preparing:'目标节点正在准备并校验镜像，源员工仍在运行',isolating:'正在确认目标节点未启动',restoring:'正在恢复源节点',cancelled:'已取消迁移，源节点已恢复',pausing:'正在暂停',paused:'源节点已暂停',stopping:'正在停止源容器',stopped:'源容器已停机',copying:'正在复制',verified:'已校验',switching:'正在切换',activating:'正在激活',complete:'迁移完成',failed:'迁移失败',unknown:'迁移状态待确认'};
+  const reason=m.errorCode==='TARGET_GRANT_INVALID'?'目标授权验证失败':'目标准备失败';
+  const stage=m.stage==='cancelled'&&m.errorCode?
+   `${reason}，${m.sourceRestored?'已恢复源员工':'未暂停源员工'}`:Object.hasOwn(stages,m.stage)?stages[m.stage]:stages.unknown;
   node(row,'small',`跨节点迁移：${label(m.sourceNode)} → ${label(m.targetNode)} · ${stage}${m.errorCode?' · '+m.errorCode:''}`);
-  const warnings={ISOLATION_TIMEOUT:'目标节点隔离确认超时',RESTORE_TIMEOUT:'源节点恢复超时',PAUSE_TIMEOUT:'源员工暂停超时',STOP_TIMEOUT:'源容器停机超时',UPLOAD_TIMEOUT:'源节点上传超时',DOWNLOAD_TIMEOUT:'目标节点下载或验卷超时',IM_SWITCH_TIMEOUT:'IM 身份切换超时',ACTIVATION_TIMEOUT:'目标员工接管超时'};
+  if(m.stage==='copying'&&m.transfer){
+   const p=m.transfer;
+   node(row,'small',p.phase==='upload'?`源节点上传中 · 服务端已接收 ${p.received} 个分片`:
+    `目标节点下载中 · 服务端已发送至第 ${p.servedThrough} / ${p.total} 个分片，等待目标验卷`);
+  }
+  const warnings={IMAGE_TIMEOUT:'目标镜像准备超时',ISOLATION_TIMEOUT:'目标节点隔离确认超时',RESTORE_TIMEOUT:'源节点恢复超时',PAUSE_TIMEOUT:'源员工暂停超时',STOP_TIMEOUT:'源容器停机超时',UPLOAD_TIMEOUT:'源节点上传超时',DOWNLOAD_TIMEOUT:'目标节点下载或验卷超时',IM_SWITCH_TIMEOUT:'IM 身份切换超时',ACTIVATION_TIMEOUT:'目标员工接管超时'};
   if(m.stalled&&Object.hasOwn(warnings,m.errorCode))node(row,'small',`${warnings[m.errorCode]}：已连续 3 分钟没有新进展。请检查节点和网络，勿重复提交或手动启动源员工。`);
   if(m.stage!=='complete'&&m.stage!=='cancelled'){
    if(s.migrationEnabled===true&&['copying','stopped'].includes(m.stage)&&m.migrationId&&e.nodeId===m.sourceNode){
@@ -464,7 +471,26 @@ function migrationControls(row,s,e){
  if(!targets.length)return false;
  const target=node(row,'select','');target.setAttribute('aria-label',e.name+' 迁移目标节点');
  select(target,targets.map(n=>({id:n.id,name:label(n.id)})));
- action(row,'迁移',async()=>{
+ const external=e.modelName.startsWith('openai/');
+ const eligibility=node(row,'small','');eligibility.setAttribute('role','status');
+ let approved='',revision=0;
+ function resetPreview(){revision++;approved='';eligibility.textContent='';if(external)move.hidden=true}
+ target.onchange=resetPreview;
+ action(row,'迁移预检',async()=>{
+  const targetNode=target.value;
+  if(!row.isConnected||s.actor.tenant!==tenantId||!targets.some(n=>n.id===targetNode))throw Error('STALE');
+  resetPreview();const attempt=revision;
+  const check=await api('migrationPreflight',{id:e.id,targetNode});
+  if(attempt!==revision||!row.isConnected||s.actor.tenant!==tenantId||target.value!==targetNode||check.targetNode!==targetNode||check.sourceNode!==e.nodeId)throw Error('STALE');
+  if(external&&check.resealed===true&&check.canMove===true){
+   approved=targetNode;move.hidden=false;
+   eligibility.textContent=`${label(targetNode)}：授权重封装预检通过。停源前将验证目标授权，验证通过后才会暂停员工。`;
+   return;
+  }
+  eligibility.textContent=check.resealed?'授权重封装预检通过。未下发密钥，暂不开放外部模型迁移。':`控制端预检通过：${label(targetNode)} · 镜像 ${check.imageId.slice(7,19)}。未暂停员工，未预留资源。`;
+ });
+ const move=action(row,'迁移',async()=>{
+  if(external&&(!approved||approved!==target.value))throw Error('STALE');
   const targetNode=target.value;
   if(!row.isConnected||s.actor.tenant!==tenantId||!targets.some(n=>n.id===targetNode))throw Error('STALE');
   if(!confirm(`确认迁移「${e.name}」？\n源节点：${label(e.nodeId)}\n目标节点：${label(targetNode)}\n迁移期间服务将暂停。`))return;
@@ -481,6 +507,7 @@ function migrationControls(row,s,e){
    }else await refresh();
   }catch{throw Error('请查看员工迁移状态，勿重复提交。')}
  });
+ move.hidden=external;
  return false;
 }
 async function editService(s,e){
@@ -547,6 +574,28 @@ if(e.nodeId){
   if(migrationControls(row,s,e))return row;
   if(e.workerImage){
     node(row,'small','部署镜像 '+e.workerImage.slice(7,19));
+    if(e.retention53&&e.status!=='retired'){
+      const policy=e.retention53,panel=node(row,'details','');
+      node(panel,'summary','备份保留 · '+(policy.days?`${policy.days} 天，至少 ${policy.keep} 份`:'永久保留'));
+      node(panel,'small','仅预览，不删除。只评估已校验的定时备份；手动备份、升级快照、恢复依赖始终保留。');
+      function field(title,value,min,max){const label=node(panel,'label',title),input=node(label,'input','');input.type='number';input.min=min;input.max=max;input.value=value;input.required=true;return input}
+      const days=field('保留天数（0 为永久）',policy.days,0,3650),keep=field('最少保留份数',policy.keep,1,100);
+      const result=node(panel,'div','');
+      action(panel,'保存保留策略',async()=>{
+        if(!row.isConnected||tenantId!==s.actor.tenant)throw Error('STALE');
+        if(!days.reportValidity()||!keep.reportValidity())return;
+        await change('retentionSave',{...body,days:Number(days.value),keep:Number(keep.value),revision:policy.revision});
+      });
+      action(panel,'清理预览',async()=>{
+        if(!row.isConnected||tenantId!==s.actor.tenant)throw Error('STALE');
+        if(+days.value!==policy.days||+keep.value!==policy.keep){result.textContent='请先保存保留策略';return}
+        const data=await api('retentionPreview',body);
+        if(!row.isConnected||tenantId!==s.actor.tenant||data.policy.revision!==policy.revision)throw Error('STALE');
+        result.replaceChildren();node(result,'b',`共 ${data.total} 份，符合清理条件 ${data.candidates} 份，未删除`);
+        const reason={manual:'手动备份',upgrade:'升级快照',protected:'恢复依赖',recent:'保底份数',age:'未过期',disabled:'永久保留',unverified:'未通过校验',eligible:'可清理'};
+        for(const item of data.items)node(result,'small',`${new Date(item.received*1000).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})} · ${item.taskId.slice(0,8)} · ${reason[item.reason]}`);
+      });
+    }
     if(e.schedule53&&e.status!=='retired'){
       const p=e.schedule53,plan=node(row,'details','');
       const fmt=stamp=>new Date(stamp*1000).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
@@ -718,6 +767,7 @@ if(e.nodeId){
   }
   if(['running','paused'].includes(e.status)){
    const grant=e.modelGrant;
+   node(row,'small','手动暂停或撤权期间的消息保留在会话中，普通恢复后不会补执行。请核对处理结果后再重发。');
    node(row,'small',grant==='pending'?'撤权待送达，员工可能仍在运行':grant==='revoked'?'模型已撤权，员工已暂停':'模型已授权');
    if(e.taskStage!=='pending')action(row,grant==='pending'?'重试撤权':grant==='revoked'?'重新授权模型':'撤销模型授权',()=>change(grant==='revoked'?'grantModel':'revokeModel',body));
    if(grant!=='granted')return row;
@@ -731,6 +781,7 @@ if(e.nodeId){
 }
 if(e.status==='retired')return row;if(e.status==='pending'){action(row,'核对并重试',()=>change('retry',body));return row}const out=node(row,'output','');action(row,'查询用量',async()=>{const x=await api('inspect',body);out.textContent='MemOS：'+({active:'已启用',ready:'等待首次私聊',keyword:'仅关键词',llm_error:'深度学习调用失败',error:'记忆服务异常',external_off:'外部模型未开放'}[x.memoryStatus]||'待确认')+' · '+(x.plugins?.filter(optional).length?'插件 '+x.plugins.filter(optional).join('、')+' · '+(x.pluginStatus==='active'?'已加载':'待验证')+' · ':'')+(x.sealed?'密钥已加密下发 · ':x.keyRevision===undefined?'':`密钥 ${x.keyRevision%2?'B':'A'} · 版本 ${x.keyRevision} · `)+'累计调用 '+x.used+' 次 · '+(x.unitFen?'预占 '+x.reservedFen+' / '+x.budgetFen+' 分，每次 '+x.unitFen+' 分':'未设置金额预算')+' · '+(x.tokens?`Token 输入 ${x.tokens.input} / 输出 ${x.tokens.output}（缺回执 ${x.tokens.missing} 次）`:'Token 用量不可用')+(x.tokenPrice?` · ${x.tokenPrice.complete?'Token 估算':'已知小计'} ${x.tokenPrice.knownYuan} 元（输入 ${x.tokenPrice.inputRate}、输出 ${x.tokenPrice.outputRate} 分/百万 Token）`:' · 未核算 Token 费用')+' '+(x.errorCode||'')});const running=e.status==='running',granted=e.modelGrant==='granted',pending=e.modelGrant==='pending';
 node(row,'small',pending?'撤权待送达，员工可能仍在运行':granted?'模型已授权':'模型已撤权');
+node(row,'small','手动暂停或撤权期间的消息保留在会话中，普通恢复后不会补执行。请核对处理结果后再重发。');
 action(row,pending?'重试撤权':granted?'撤销模型授权':'重新授权模型',()=>change(granted||pending?'revokeModel':'grantModel',body));
 if(!e.dshWorkspace&&e.modelGrant==='revoked'&&e.modelName.startsWith('openai/'))action(row,'切换模型密钥',async()=>{
 const x=await api('inspect',body);if(!x.standby)throw Error('KEY_UNAVAILABLE');

@@ -1,0 +1,16 @@
+  beta:
+    image: ${RC7_MEMBER_IMAGE:?required}
+    pull_policy: never
+    entrypoint: ["python3", "-IB", "/fixture.py"]
+    environment:
+      DE_IM_SIGNING_KEY: ${DE_IM_SIGNING_KEY:?required}
+      DE_IM_NATIVE_ORIGIN: http://127.0.0.1:${DE_MEMBER_PORT:?required}
+      DE_IM_CALLBACK_MODE: remote
+      QA_KEY: ${QA_KEY:?required}
+      QA_TENANT: Beta
+      QA_PEOPLE: '1'
+    volumes: ['../../../qa/validation/im-client/isolated-exchange.py:/fixture.py:ro']
+    ports: ['127.0.0.1::8080']
+    networks: [default, web]
+    depends_on:
+      im: {condition: service_healthy}

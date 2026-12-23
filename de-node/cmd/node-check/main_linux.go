@@ -62,7 +62,7 @@ func get(t *http.Transport, path string, v any) bool {
 }
 func health(origin string, roots *x509.CertPool) bool {
 	var v struct{ Service, Version string }
-	return validOrigin(origin) && roots != nil && get(&http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}}, origin+"/health", &v) && v.Service == "DE-Server" && v.Version == "2.0.0-beta.3"
+	return validOrigin(origin) && roots != nil && get(&http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}}, origin+"/health", &v) && v.Service == "DE-Server" && (v.Version == "2.0.0" || v.Version == "2.0.0-beta.3")
 }
 func local(path string) string { v, _ := os.ReadFile(path); return strings.TrimSpace(string(v)) }
 func inspect(origin, ca, network string) report {

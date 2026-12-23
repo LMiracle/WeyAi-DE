@@ -55,7 +55,10 @@ def verify(key,signature,raw):
 def validate_report(data):
     strings={'hostname','os','kernel','arch','ip','dockerVersion','dockerStatus','version'}
     numbers={'memoryTotal','memoryAvailable','diskTotal','diskAvailable','cpuCount','uptime'}
-    check(type(data) is dict and set(data)-{'preparedTenants','preparation','instances','ready','snapshotVerify','manualBackup','restoreStage','restoreAudit','restoreMerge','restoreSwitch','restoreInspect','hostName','hostOS','hostIP'}==strings|numbers|{'cpuPercent'})
+    check(type(data) is dict and set(data)-{'preparedTenants','preparation','instances','ready','snapshotVerify','manualBackup','restoreStage','restoreAudit','restoreMerge','restoreSwitch','restoreInspect','grantProbe','migrationImage','imageMissing','hostName','hostOS','hostIP'}==strings|numbers|{'cpuPercent'})
+    if 'imageMissing' in data:check(data['imageMissing'] is True and data.get('migrationImage') is True and not data.get('ready'))
+    if 'grantProbe' in data:check(type(data['grantProbe']) is bool)
+    if 'migrationImage' in data:check(type(data['migrationImage']) is bool)
     if 'restoreInspect' in data:check(type(data['restoreInspect']) is bool)
     if 'restoreSwitch' in data:check(type(data['restoreSwitch']) is bool)
     if 'restoreMerge' in data:check(type(data['restoreMerge']) is bool)

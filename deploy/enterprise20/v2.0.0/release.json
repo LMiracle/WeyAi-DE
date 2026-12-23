@@ -1,0 +1,15 @@
+{
+  "version": "2.0.0",
+  "baseline": "c713624f79d71470b1c2b3293c65b0abcb745fb8",
+  "serverConfig": "sha256:e2cd0ea875db5a60e42058d61b5adfaefb7a790a9f598bf012fd4ae41cfad20c",
+  "workerConfig": "sha256:bd96060a1baf407cbf0ba79a8b546bd8837a41e884b8cdc1c9cc4cad8f1e7d43",
+  "nodeSHA256": "95cedb76b2fb68005096ef4763958fd3fec599d8c0712f8a0d67fdbabb4cd6d0",
+  "windows": {
+    "name": "WeyAi-IM-Setup-2.0.0.exe",
+    "sha256": "27dbd68f9222ca6277075bc8fe72f739faaa839e5f657b1e5d24bd4387492647",
+    "asar": "37b3525a6ca764177280534cfd94baecbd1b87bb84e9a7e1984b471a2b4092c6",
+    "signed": false,
+    "directoryPage": true,
+    "origin": "https://de.weytoken.com"
+  }
+}

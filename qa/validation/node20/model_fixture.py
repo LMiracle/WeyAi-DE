@@ -34,11 +34,49 @@ class Fixture(BaseHTTPRequestHandler):
                 if '逗号点名' in last:text='我这边看过了，小刘，帮我核对一下这个订单。'
                 if '同事的公开回复' in last and '37' in last and '帮我核对一下' in last:text='小黄，核对过了，订单是 37 件。'
             elif 'PASSIVE-LIU' in last:text='小刘昨天处理过了。'
+            if body.get('stream'):
+                # Never infer recall from a resumed SDK history or echo the question.
+                rows=[json.dumps(m,ensure_ascii=False) for m in body['messages']]
+                task=next((s for s in reversed(rows) if 'memos_context' not in s and any(x in s for x in ('海棠项目的验收代号','NODE-PROBE','ASK-LIU','请读取附件中的订单号'))),'')
+                if '海棠项目的验收代号' in task:
+                    hits=[(s,t) for s in rows for t in re.findall(r'HT[A-F0-9]{12}',s)]
+                    if '请记住' in task and len(hits)==1:
+                        phase,text='seed','已记录'
+                    elif not hits:phase,text='absent','未读取到记忆'
+                    elif len(hits)==1 and 'memos_context' in hits[0][0] and hits[0][1] not in task:
+                        phase,text='memory-only',hits[0][1]
+                    else:phase,text='history-or-mixed','历史上下文未隔离'
+                    with open('/tmp/rc7-memory','a') as log:print(phase,file=log)
             message=dict(role='assistant',content=text)
+            finish='stop'
+            if body.get('stream') and body.get('tools'):
+                rows=body['messages']
+                at=next((i for i in reversed(range(len(rows))) if rows[i]['role']=='user' and ('NODE-PROBE' in str(rows[i]) or '请读取附件中的订单号' in str(rows[i]))),None)
+                if at is not None and '请读取附件中的订单号' in str(rows[at]):
+                    task=str(rows[at]);calls=[c for row in rows[at+1:] for c in row.get('tool_calls') or []]
+                    schema={t['function']['name']:t['function']['parameters'] for t in body['tools']}
+                    def tool(name,path,content=None):
+                        props=schema[name]['properties'];field=next(k for k in ('filePath','file_path','path') if k in props)
+                        args={field:path}
+                        if content is not None:args['content']=content
+                        return dict(role='assistant',tool_calls=[dict(index=0,id='rc7_'+name,type='function',function=dict(name=name,arguments=json.dumps(args)))])
+                    print('QA native file turn',len(calls),[k for k in schema if k in ('read','write')],flush=True)
+                    if not calls:
+                        source=re.search(r'm-[0-9a-f-]{36}\.txt',task)
+                        assert source and 'RC7-' not in task
+                        message=tool('read',source.group());finish='tool_calls'
+                    elif len(calls)==1 and calls[0]['function']['name']=='read':
+                        result,=[str(m['content']) for m in rows[at+1:] if m['role']=='tool' and m.get('tool_call_id')==calls[0]['id']]
+                        order=re.search(r'RC7-[a-f0-9]{24}',result)
+                        if order:message=tool('write','result.txt',order.group());finish='tool_calls'
+                        else:message=dict(role='assistant',content='QA_READ_FAILED')
+                    elif [c['function']['name'] for c in calls]==['read','write']:
+                        message=dict(role='assistant',content='result.txt')
+                    else:message=dict(role='assistant',content='QA_TOOL_SEQUENCE_FAILED')
             if body.get('stream'):
                 head=dict(id='chatcmpl-node20',model=model,object='chat.completion.chunk',created=1)
                 packets=[dict(head,choices=[dict(index=0,delta=message,finish_reason=None)]),
-                         dict(head,choices=[dict(index=0,delta={},finish_reason='stop')],usage=dict(prompt_tokens=5,completion_tokens=3,total_tokens=8))]
+                         dict(head,choices=[dict(index=0,delta={},finish_reason=finish)],usage=dict(prompt_tokens=5,completion_tokens=3,total_tokens=8))]
                 data=(''.join('data: '+json.dumps(row)+'\n\n' for row in packets)+'data: [DONE]\n\n').encode()
                 return self.reply(data,'text/event-stream')
             payload=dict(model=model,message=message,done=True,prompt_eval_count=5,eval_count=3,

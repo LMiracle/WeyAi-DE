@@ -39,6 +39,7 @@ func observe44(n *nodeSession, m *report) {
 	}}
 	defer transport.CloseIdleConnections()
 	client := http.Client{Transport: transport, CheckRedirect: noRedirect}
+	missing := false
 	get := func(path string, dest any) bool {
 		req, err := http.NewRequestWithContext(ctx, "GET", "http://localhost/v1.44/"+path, nil)
 		if err != nil {
@@ -49,6 +50,9 @@ func observe44(n *nodeSession, m *report) {
 			return false
 		}
 		defer res.Body.Close()
+		if strings.HasPrefix(path, "images/") && res.StatusCode == 404 {
+			missing = true
+		}
 		return res.StatusCode == 200 && json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(dest) == nil
 	}
 	var image struct{ ID string }
@@ -57,12 +61,14 @@ func observe44(n *nodeSession, m *report) {
 		Driver     string
 		Containers map[string]struct{ Name string }
 	}
-	if !get("images/"+p.Image+"/json", &image) || image.ID != p.Image || !get("networks/"+p.Network, &bridge) || !bridge.Internal || bridge.Driver != "bridge" {
+	imageOK := get("images/"+p.Image+"/json", &image) && image.ID == p.Image
+	if (!imageOK && !missing) || !get("networks/"+p.Network, &bridge) || !bridge.Internal || bridge.Driver != "bridge" {
 		return
 	}
 	for _, v := range bridge.Containers {
 		if v.Name != "" && v.Name == os.Getenv("DE_POOL_RELAY") {
-			m.Ready = true
+			m.Ready = imageOK
+			m.ImageMissing = missing
 		}
 	}
 	filter, _ := json.Marshal(map[string][]string{"label": {"de.node=" + n.id.Node, "de.managed=de-node"}})
@@ -72,6 +78,7 @@ func observe44(n *nodeSession, m *report) {
 	}
 	if !get("containers/json?all=1&filters="+url.QueryEscape(string(filter)), &list) {
 		m.Ready = false
+		m.ImageMissing = false
 		return
 	}
 	for _, v := range list {
