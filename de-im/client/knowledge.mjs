@@ -1,7 +1,6 @@
 // Build only the pinned WeyAi 3 browser components. No Host, device key or Agent code.
-import {execFileSync} from 'node:child_process'
 import {createRequire} from 'node:module'
-import {repo,rev,buildAccount} from './account-build.mjs'
+import {source,buildAccount} from './account-build.mjs'
 import path from 'node:path'
 import fs from 'node:fs'
 export async function knowledge(root){
@@ -11,7 +10,7 @@ export async function knowledge(root){
    b.onResolve({filter:/^\./},a=>({namespace:'kb',path:path.posix.join(path.posix.dirname(a.importer),a.path)}))
    b.onLoad({filter:/.*/,namespace:'kb'},a=>{
      if(!/^(client\/\w+\.tsx?|types\.ts)$/.test(a.path))throw Error(a.path)
-     let contents=execFileSync('git',['-C',repo,'show',rev+':packages/knowledge/src/'+a.path],{encoding:'utf8'})
+     let contents=source('knowledge/src/'+a.path)
      if(a.path==='client/api.ts')contents=contents.replaceAll('await fetch(','await scopedFetch(')
      if(a.path==='client/Documents.tsx')contents=contents.replace('const eligible = canReferenceDocument(row)','const eligible = false')
      return {contents,loader:a.path.endsWith('tsx')?'tsx':'ts'}

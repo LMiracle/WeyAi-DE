@@ -20,6 +20,12 @@ with package.open('rb') as f:
         with z.open('store/index.json') as index:assert pins['candidate'] in json.load(index)
 # This gate exercises the upgraded worker, not the old upgrade source.
 pins['worker']=pins['candidate']
+if os.environ.get('DE_QA_SDK_IMAGE'):
+    import re
+    image=os.environ['DE_QA_SDK_IMAGE']
+    if not re.fullmatch('sha256:[0-9a-f]{64}',image):raise ValueError('expected immutable QA image ID')
+    pins['worker']=image
+    print('QA SDK integration, not release evidence',image)
 extra=[]
 node_id=None
 tag='derc47'+secrets.token_hex(6)

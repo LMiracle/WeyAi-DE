@@ -1,10 +1,18 @@
-import {execFileSync} from 'node:child_process'
+import {createHash} from 'node:crypto'
 import {createRequire} from 'node:module'
 import {fileURLToPath} from 'node:url'
 import path from 'node:path'
 import fs from 'node:fs'
-export const repo=process.env.WEYAI_DSH_SOURCE||fileURLToPath(new URL('../../../WeyAi-Dsh',import.meta.url))
-export const rev='13d59f859c7241162e82640a9699374ec190242d'
+const lock=JSON.parse(fs.readFileSync(new URL('./client-kit.lock.json',import.meta.url),'utf8'))
+const file=process.env.WEYAI_CLIENT_KIT||fileURLToPath(new URL('../../dist/sdk-inbox/client-kit-'+lock.revision+'.json',import.meta.url))
+const bytes=fs.readFileSync(file)
+if(createHash('sha256').update(bytes).digest('hex')!==lock.sha256)throw Error('CLIENT_KIT_DIGEST')
+const kit=JSON.parse(bytes)
+if(kit.schema!==1||kit.revision!==lock.revision)throw Error('CLIENT_KIT_VERSION')
+export function source(name){
+ if(!Object.hasOwn(kit.files,name)||typeof kit.files[name]!=='string')throw Error('CLIENT_KIT_MISSING '+name)
+ return kit.files[name]
+}
 export async function buildAccount(root){
  const build=createRequire(path.join(root,'package.json'))('esbuild').build
  const dir=path.join(root,'electron')
@@ -15,7 +23,7 @@ export async function buildAccount(root){
    b.onResolve({filter:/^\./,namespace:'wey'},a=>({path:path.posix.join(path.posix.dirname(a.importer),a.path)+(a.path.endsWith('.ts')?'':'.ts'),namespace:'wey'}))
    b.onLoad({filter:/.*/,namespace:'wey'},a=>{
     if(!/^(account(-client)?|knowledge)\/src\/[\w/-]+\.ts$/.test(a.path))throw Error(a.path)
-    return {loader:'ts',contents:execFileSync('git',['-C',repo,'show',rev+':packages/'+a.path],{encoding:'utf8'})}
+    return {loader:'ts',contents:source(a.path)}
    })
  }}]})
 }
