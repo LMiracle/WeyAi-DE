@@ -181,7 +181,67 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
 
     from servers44 import Servers
     servers=Servers(org,nodes,control.fleet,deployment)
-    def dispatch(token, op, body):
+    from repository21 import Repository,Bindings
+    repository=Repository();bindings=Bindings(org)
+    def repo_scope(principal,body):
+        tenant=org.scoped_operator(principal,body)['tenant']
+        with org._tx() as db:
+            rows=db.execute("SELECT DISTINCT w.orgKey,w.userKey FROM im_wey w JOIN org16_people p ON p.id=w.person WHERE p.org=? AND p.enabled=1",(tenant,)).fetchall()
+        if len({row[0] for row in rows})!=1:raise ValueError('REPO_ORG')
+        return tenant,rows[0][0],frozenset(row[1] for row in rows)
+
+    def repo_call(principal,session,op,body):
+        with lock:
+            if login:login.request(op,session,body)
+            pinned=[]
+            if op=='repositoryApply':
+                if not governance or set(body)!={'tenantId','id','revision','repository'} or type(body['id']) is not str:raise ValueError('INVALID_REQUEST')
+                t=org.scoped_operator(principal,body)['tenant'];e=body['id']
+                slot=control.fleet.get(t,e);refs=body['repository']
+                pinned=governance._refs(slot['profile'].get('repository',[]))+(governance.public(t,e).get('repoPrevious') or [])
+                if refs==[]:return dispatch(principal,op,dict(body),[])
+            elif op=='retry':
+                t=org.scoped_operator(principal,body)['tenant']
+                if set(body)!={'tenantId','id'} or type(body['id']) is not str:raise ValueError('INVALID_REQUEST')
+                stored=control.fleet.get(t,body['id'])['profile'].get('repository')
+                if not stored:return dispatch(principal,op,dict(body))
+                refs=[{k:r[k] for k in ('kind','name','version','sha256')} for r in stored]
+            else:refs=body.get('repository')
+            t=org.scoped_operator(principal,body)['tenant']
+            rev,bound=bindings.read(t)
+            if op=='repositoryDisconnect':
+                if set(body)!={'tenantId','revision'}:raise ValueError('INVALID_REQUEST')
+                return dict(tenantId=t,enabled=False,revision=bindings.save(t,body['revision'],None))
+            if op=='repositoryStatus' and not bound:return dict(tenantId=t,enabled=False,revision=rev)
+            t,organization,users=repo_scope(principal,body)
+            if op=='repositoryConnect':
+                if set(body)!={'tenantId','revision'} or type(body['revision']) is not int:raise ValueError('INVALID_REQUEST')
+                if rev!=body['revision']:raise ValueError('STALE')
+            elif bound!=organization:raise ValueError('REPO_DISABLED')
+        try:
+            if op in ('repositoryConnect','repositoryStatus'):
+                _,uid=repository.identity(t,organization,users)
+            elif op=='repositoryCatalog':
+                result=repository.catalog(t,organization,users,{k:v for k,v in body.items() if k!='tenantId'})
+            else:
+                resolved=repository.resolve(t,organization,users,refs,pinned=pinned)
+        except (TypeError,KeyError,AttributeError,IndexError,OverflowError):raise ValueError('REPO_INVALID') from None
+        with lock:
+            if login:login.request(op,session,body)
+            if repo_scope(principal,body)!=(t,organization,users):raise ValueError('STALE')
+            if bindings.read(t)!=(rev,bound):raise ValueError('STALE')
+            if op in ('repositoryConnect','repositoryStatus'):
+                if op=='repositoryConnect':rev=bindings.save(t,rev,organization)
+                return dict(tenantId=t,enabled=True,orgId=organization,userId=uid,revision=rev)
+            if op=='repositoryCatalog':return result
+            if op=='retry':
+                if control.fleet.get(t,body['id'])['profile'].get('repository')!=resolved:raise ValueError('REPO_STALE')
+                return dispatch(principal,op,dict(body))
+            if op=='repositoryPreview':
+                return dict(tenantId=t,items=[{k:v for k,v in item.items() if k!='document'} for item in resolved])
+            return dispatch(principal,op,dict(body),resolved)
+
+    def dispatch(token, op, body, resolved=None):
         nonlocal revision
         if op=='serviceScope':
             from provision16 import post
@@ -208,7 +268,7 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
         if op in ('nodeInstall','nodeInstallList','nodeInstallRetry'):
             if not installations:raise ValueError('INSTALL_DISABLED')
             return installations.admin(token,op,body)
-        if checks and op not in ('snapshotUpgrade','checkUpgrade') and isinstance(body.get('id'),str) and op in ('migrationPreflight','nodeMigrate','replaceKey','archiveEmployee','kbPolicy','retryKnowledge','pause','resume','retire','grantModel','revokeModel','retry'):
+        if checks and op not in ('snapshotUpgrade','checkUpgrade') and isinstance(body.get('id'),str) and op in ('migrationPreflight','nodeMigrate','repositoryProbe','repositoryApply','replaceKey','archiveEmployee','kbPolicy','retryKnowledge','pause','resume','retire','grantModel','revokeModel','retry'):
             scope=org.scoped_operator(token,body)['tenant']
             if checks.busy(scope,body['id']):raise ValueError('NODE_BUSY')
             if op=='resume':
@@ -311,10 +371,16 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
             if op=='snapshotUpgrade':return checks.snapshot(tenant,body)
             if checks.busy(tenant,e):raise ValueError('NODE_BUSY')
             return checks.begin(tenant,body)
-        if op in ('replaceKey','archiveEmployee','kbPolicy','retryKnowledge'):
+        if op in ('repositoryProbe','repositoryApply','replaceKey','archiveEmployee','kbPolicy','retryKnowledge'):
             tenant=org.scoped_operator(token,body)['tenant']
             if not governance or not isinstance(body.get('id'),str):raise ValueError('INVALID_REQUEST')
             if migrations and migrations.busy(tenant,body['id']):raise ValueError('NODE_BUSY')
+            if op=='repositoryProbe':
+                if set(body) not in ({'tenantId','id','revision'},{'tenantId','id','revision','taskId'}):raise ValueError('INVALID_REQUEST')
+                return governance.probe(tenant,body['id'],body['revision'],body.get('taskId'))
+            if op=='repositoryApply':
+                revision+=1
+                return governance.capabilities(tenant,body['id'],body['revision'],resolved)
             if op in ('kbPolicy','retryKnowledge'):
                 slot=control.fleet.get(tenant,body['id']);upstream=None
                 if body.get('libraries') or op=='retryKnowledge':
@@ -350,6 +416,9 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
             if op in ('onboard','retry','resume','grantModel') and tenant in bridge.pending():
                 raise ValueError('SYNC_PENDING')
             # Provision's internal capability only; no tenant principal or token.
+            if resolved is not None:
+                args.pop('repository')
+                return control.dispatch(dict(actor, role='admin'),op,args,bridge.snapshot(tenant),repository=resolved)
             return control.dispatch(dict(actor, role='admin'), op, args, bridge.snapshot(tenant))
         result = org.dispatch(token, op, body)
         tenant = body.get('tenantId')
@@ -392,6 +461,8 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
             result['remoteModels'] = control.remote_models(tenant)
             result['dshWorkspaceModels'] = control.workspace_models(tenant)
             result['pluginCatalog'] = control.catalog
+            repo_rev,repo_org=bindings.read(tenant)
+            result['repositoryBinding']=dict(revision=repo_rev,enabled=bool(repo_org),orgId=repo_org)
             status = 'pending' if tenant in bridge.pending() else 'synced'
             result['tenants'][0]['sync'] = status
             return dict(result, actor=actor, sync=status)
@@ -434,12 +505,12 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
                 self.wfile.write(data)
                 return
             if self.path == '/health':
-                return self.reply(200, dict(service='DE-Server', version='2.0.0',snapshotSchema=1))
+                return self.reply(200, dict(service='DE-Server', version='2.1.0-rc.1',snapshotSchema=1))
             self.reply(404, dict(error='NOT_FOUND'))
 
         def do_POST(self):
             node=self.path in ('/node/register','/node/recover','/node/report','/node/poll','/node/receipt','/node/chunk','/node/image')
-            if (node or self.path.startswith('/api/server') or self.path.startswith('/api/nodeInstall') or self.path in ('/api/retentionSave','/api/retentionPreview','/api/restoreInspect','/api/restoreSwitch','/api/restoreMerge','/api/restoreAudit','/api/restoreStage','/api/restoreProtect','/api/backupSchedule','/api/manualBackup','/api/snapshotVerify','/api/batchRetry','/api/batchUpgrade','/api/batchControl','/api/verifySource','/api/autoUpgrade','/api/nodeAccess','/api/applyUpgrade','/api/snapshotUpgrade','/api/checkUpgrade','/api/retryKnowledge','/api/kbPolicy','/api/replaceKey','/api/archiveEmployee','/api/migrationPreflight','/api/nodeMigrate','/api/nodeAbortMigration','/api/nodeInvite','/api/nodeRevoke','/api/nodeList','/api/nodeProbe','/api/clientProfile')) and not isinstance(self.connection,ssl.SSLSocket):
+            if (node or self.path.startswith('/api/server') or self.path.startswith('/api/nodeInstall') or self.path in ('/api/retentionSave','/api/retentionPreview','/api/restoreInspect','/api/restoreSwitch','/api/restoreMerge','/api/restoreAudit','/api/restoreStage','/api/restoreProtect','/api/backupSchedule','/api/manualBackup','/api/snapshotVerify','/api/batchRetry','/api/batchUpgrade','/api/batchControl','/api/verifySource','/api/autoUpgrade','/api/nodeAccess','/api/applyUpgrade','/api/snapshotUpgrade','/api/checkUpgrade','/api/repositoryProbe','/api/repositoryApply','/api/retryKnowledge','/api/kbPolicy','/api/replaceKey','/api/archiveEmployee','/api/migrationPreflight','/api/nodeMigrate','/api/nodeAbortMigration','/api/nodeInvite','/api/nodeRevoke','/api/nodeList','/api/nodeProbe','/api/clientProfile')) and not isinstance(self.connection,ssl.SSLSocket):
                 return self.reply(403,dict(error='NODE_TLS_REQUIRED'))
             if not node and not re.fullmatch('/api/[A-Za-z]+', self.path):
                 return self.reply(404, dict(error='NOT_FOUND'))
@@ -466,8 +537,11 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
                     if self.path=='/node/receipt':
                         with lock:collect_receipts()
                     return self.reply(200,result)
+                op=self.path[5:]
+                if (op=='retry' and login) or op in ('repositoryApply','repositoryCatalog','repositoryPreview','repositoryConnect','repositoryDisconnect','repositoryStatus') or (op=='onboard' and 'repository' in body):
+                    if not login:raise ValueError('FORBIDDEN')
+                    return self.reply(200,repo_call(bootstrap,auth[7:],op,body))
                 with lock:
-                    op=self.path[5:]
                     result=login.request(op,auth[7:],body) if login else None
                     principal=bootstrap if login else auth[7:]
                     if op in ('serverTest','serverDeploy','serverOverview'):
@@ -490,7 +564,7 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
             except (ValueError, RecursionError) as exc:
                 code = str(exc) if re.fullmatch('[A-Z_]+', str(exc)) else 'INVALID_REQUEST'
                 conflict={'ASSIGNMENT_CONFLICT','REQUEST_CONFLICT','RECEIPT_CONFLICT','STALE_REPORT','NODE_EXISTS','NODE_BUSY','ACTIVE_EMPLOYEES','NO_CAPACITY'}
-                self.reply(409 if code in conflict else {'NODE_OFFLINE':503,'FORBIDDEN':403,'LOGIN_FAILED':403,'LOGIN_LIMIT':429,'SESSION_EXPIRED':403,'NOT_FOUND':404,'STORAGE_ERROR':503}.get(code,400),dict(error=code))
+                self.reply(409 if code in conflict else {'REPO_NETWORK':503,'REPO_AUTH':403,'REPO_ORG':403,'NODE_OFFLINE':503,'FORBIDDEN':403,'LOGIN_FAILED':403,'LOGIN_LIMIT':429,'SESSION_EXPIRED':403,'NOT_FOUND':404,'STORAGE_ERROR':503}.get(code,400),dict(error=code))
 
     def publish_presence():
         if not deployment:return

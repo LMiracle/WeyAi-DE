@@ -1,0 +1,14 @@
+  server:
+    environment:
+      SSL_CERT_FILE: /repo-ca
+      DE_REPOSITORY_WORKER_IMAGE: ${QA_WORKER:?required}
+    volumes:
+      - ./repo-cert/ca:/repo-ca:ro
+      - ./repo-keys:/run/de-repository:ro
+  repository:
+    image: weyai-de:repo21-peer
+    pull_policy: never
+    volumes: ['./repo-cert:/cert:ro']
+    networks:
+      default:
+        aliases: [kb.weytoken.com]

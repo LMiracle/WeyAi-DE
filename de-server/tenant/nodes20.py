@@ -55,7 +55,7 @@ def verify(key,signature,raw):
 def validate_report(data):
     strings={'hostname','os','kernel','arch','ip','dockerVersion','dockerStatus','version'}
     numbers={'memoryTotal','memoryAvailable','diskTotal','diskAvailable','cpuCount','uptime'}
-    check(type(data) is dict and set(data)-{'preparedTenants','preparation','instances','ready','snapshotVerify','manualBackup','restoreStage','restoreAudit','restoreMerge','restoreSwitch','restoreInspect','grantProbe','migrationImage','imageMissing','hostName','hostOS','hostIP'}==strings|numbers|{'cpuPercent'})
+    check(type(data) is dict and set(data)-{'preparedTenants','preparation','instances','ready','snapshotVerify','repoProbe','manualBackup','restoreStage','restoreAudit','restoreMerge','restoreSwitch','restoreInspect','grantProbe','migrationImage','imageMissing','hostName','hostOS','hostIP'}==strings|numbers|{'cpuPercent'})
     if 'imageMissing' in data:check(data['imageMissing'] is True and data.get('migrationImage') is True and not data.get('ready'))
     if 'grantProbe' in data:check(type(data['grantProbe']) is bool)
     if 'migrationImage' in data:check(type(data['migrationImage']) is bool)
@@ -64,6 +64,7 @@ def validate_report(data):
     if 'restoreMerge' in data:check(type(data['restoreMerge']) is bool)
     if 'restoreAudit' in data:check(type(data['restoreAudit']) is bool)
     if 'restoreStage' in data:check(type(data['restoreStage']) is bool)
+    if 'repoProbe' in data:check(type(data['repoProbe']) is bool)
     if 'manualBackup' in data:check(type(data['manualBackup']) is bool)
     if 'snapshotVerify' in data:check(type(data['snapshotVerify']) is bool)
     if 'ready' in data:check(type(data['ready']) is bool)
@@ -77,7 +78,7 @@ def validate_report(data):
             check(re.fullmatch('[0-9a-f]{64}',item['id']) and re.fullmatch('sha256:[0-9a-f]{64}',item['image']))
     if 'preparedTenants' in data:
         prepared=data['preparedTenants']
-        check(data['version']=='2.0.0-rc.4.2' and type(prepared) is list and len(prepared)<=128 and all(type(x) is str and re.fullmatch('[a-f0-9]{32}',x) for x in prepared) and len(set(prepared))==len(prepared))
+        check(data['version'] in ('2.0.0-rc.4.2','2.1.0-rc.1') and type(prepared) is list and len(prepared)<=128 and all(type(x) is str and re.fullmatch('[a-f0-9]{32}',x) for x in prepared) and len(set(prepared))==len(prepared))
     for k in strings:
         v=data[k]
         check(type(v) is str and v.isprintable() and len(v)<=255 and (v.strip() or k in ('ip','dockerVersion')))
@@ -142,7 +143,7 @@ class Registry:
                 if db.execute('SELECT 1 FROM node_default42 WHERE node=? AND enabled=1',(r['id'],)).fetchone():grants.append(r['tenant'])
                 jobs={j['tenant']:j['stage'] for j in db.execute('SELECT tenant,stage FROM node_prepare42 WHERE node=?',(r['id'],))}
                 rows.append(dict(nodeId=r['id'],name=r['name'],jobs=jobs,legacyScope=r['tenant'],grants=grants,
-                    prepared=report.get('preparedTenants',[]),sharedCapable=report.get('version')=='2.0.0-rc.4.2',online=bool(r['seen'] and 0<=now()-r['seen']<OFFLINE_AFTER)))
+                    prepared=report.get('preparedTenants',[]),sharedCapable=report.get('version') in ('2.0.0-rc.4.2','2.1.0-rc.1'),online=bool(r['seen'] and 0<=now()-r['seen']<OFFLINE_AFTER)))
             return rows
 
     def available(self,tenant):
@@ -175,7 +176,7 @@ class Registry:
                     check(db.execute('UPDATE node_default42 SET enabled=? WHERE node=? AND tenant=?',(int(body['enabled']),nid,tenant)).rowcount,'NOT_FOUND')
                     return dict(ok=True,enabled=body['enabled'])
                 if body['enabled']:
-                    check(json.loads(r['report'] or '{}').get('version')=='2.0.0-rc.4.2','NODE_UPGRADE_REQUIRED')
+                    check(json.loads(r['report'] or '{}').get('version') in ('2.0.0-rc.4.2','2.1.0-rc.1'),'NODE_UPGRADE_REQUIRED')
                     if body.get('prepare'):
                         check(r['seen'] and 0<=stamp-r['seen']<OFFLINE_AFTER,'NODE_OFFLINE')
                         old=db.execute('SELECT * FROM node_prepare42 WHERE node=? AND tenant=?',(nid,tenant)).fetchone()
@@ -267,7 +268,7 @@ class Registry:
             report=body['report']
             if 'preparation' in report:
                 e=report['preparation']
-                check(report['version']=='2.0.0-rc.4.2' and type(e) is dict and set(e)=={'tenantId','requestId','publicKey','error'} and all(type(x) is str for x in e.values()))
+                check(report['version'] in ('2.0.0-rc.4.2','2.1.0-rc.1') and type(e) is dict and set(e)=={'tenantId','requestId','publicKey','error'} and all(type(x) is str for x in e.values()))
                 target=e['tenantId'];key=e['publicKey']
                 job=db.execute("""SELECT p.* FROM node_prepare42 p JOIN tenants t ON t.org=p.tenant AND t.enabled=1
                     WHERE node=? AND tenant=? AND request=? AND stage IN ('pending','ready','failed')""",(nid,target,e['requestId'])).fetchone()
@@ -281,7 +282,7 @@ class Registry:
                     check(not db.execute('SELECT 1 FROM node_prepare42 WHERE public_key=? AND request<>?',(key,job['request'])).fetchone(),'NODE_KEY_DRIFT')
                     db.execute("UPDATE node_prepare42 SET stage='ready',public_key=? WHERE request=?",(key,job['request']))
                     db.execute('INSERT OR IGNORE INTO node_access42 VALUES(?,?,?)',(nid,target,now()))
-            if report['version']=='2.0.0-rc.4.2':
+            if report['version'] in ('2.0.0-rc.4.2','2.1.0-rc.1'):
                 pending=db.execute("""SELECT p.tenant,p.request FROM node_prepare42 p JOIN tenants t ON t.org=p.tenant AND t.enabled=1
                     WHERE node=? AND stage='pending' ORDER BY p.rowid LIMIT 1""",(nid,)).fetchone()
                 if pending:reply['prepare']=dict(tenantId=pending['tenant'],requestId=pending['request'])

@@ -18,6 +18,33 @@ def attach(host,model,boot):
         plugins=[next(iter(SKILLS)) if p==name else p for p in plugins]
     import re,json
     from contextlib import ExitStack
+    capabilities=boot.get('repository',[])
+    repo_skills={};repo_tools=[]
+    if capabilities:
+        require(type(capabilities) is list and len(capabilities)<=10 and signed is None,'REPO_INVALID')
+        for item in capabilities:
+            if item['kind']=='skill':
+                require(len(repo_skills)<8 and item['name'] not in repo_skills and not set(SKILLS).intersection(plugins),'REPO_CONFLICT')
+                require(re.fullmatch('[a-z0-9]+(?:-[a-z0-9]+)*',item['name']) and len(item['name'])<=64,'REPO_INVALID')
+                require(hashlib.sha256(item['document'].encode()).hexdigest()==item['digest'],'REPO_DIGEST')
+                repo_skills[item['name']]=item['document']
+            else:
+                tools=item.get('tools') if 'tools' in item else [item.get('tool')]
+                require(item['kind']=='plugin' and type(tools) is list and 1<=len(tools)<=2 and
+                        ('tools' not in item or 'tool' not in item) and 'tool-fs' in plugins,'REPO_INVALID')
+                for tool in tools:
+                    require(tool not in repo_tools and tool in ('tool-str-replace-editor','tool-present'),'REPO_INVALID')
+                    require(Path('/opt/dsh/apps/cli/node_modules/@deepseek-ai/dsh-'+tool+'/lib/index.js').is_file(),'REPO_ENGINE')
+                    repo_tools.append(tool)
+    def configure_repository(patch,resources):
+        entries=next(p['config']['plugins'] for p in patch if p['id']=='preset-standard')
+        for tool in repo_tools:entries.append(dict(id=tool,name='@deepseek-ai/dsh-'+tool))
+        if repo_skills:
+            folder=Path(resources.enter_context(tempfile.TemporaryDirectory(prefix='skill16-',dir='/tmp')))
+            for name,document in repo_skills.items():
+                target=folder/name;target.mkdir(mode=0o700)
+                (target/'SKILL.md').write_bytes(document.encode())
+            entries.extend([dict(id='skill-filesystem',name='@deepseek-ai/dsh-skill-filesystem',config=dict(includeDefaultRoots=False,watch=False,customSkillDirs=[str(folder)])),dict(id='tool-skill',name='@deepseek-ai/dsh-tool-skill')])
     require(not model.external or (host.dsh_workspace and boot.get('sealedGrant')),'WORKSPACE_GRANT')
     require(type(plugins) is list and all(k in (*SKILLS,'tool-fs','tool-fs-search','tool-todo','tool-bash') for k in plugins),'PLUGIN_DENIED')
     if 'tool-bash' in plugins:
@@ -39,6 +66,16 @@ def attach(host,model,boot):
         require(not model.external,'LOCAL_PLUGINS_ONLY')
         if signed is None:verify_skill(selected)
     stack=ExitStack();runtime=origin=sid=None;resumed=False
+    if capabilities:
+        # Run SDK initialization before accepting the employee; do not send a model prompt.
+        with ExitStack() as scratch:
+            folder=Path(scratch.enter_context(tempfile.TemporaryDirectory(prefix='repo21-',dir='/tmp')))
+            trial=config(persona,'http://127.0.0.1:1/v1',model.name,plugins)
+            configure_repository(trial,scratch)
+            probe=Runtime(folder/'home',host.workspace.root,trial,model.name)
+            try:probe.rpc('shutdown',{})
+            finally:probe.close()
+        host.repository_hashes=[item['sha256'] for item in capabilities]
     bridge=host.bridge;step=generation=0
     def close():
         nonlocal runtime,origin,sid
@@ -76,6 +113,7 @@ def attach(host,model,boot):
                 require(home.resolve()==home and work.resolve()==work,'DSH_STATE')
                 server=stack.enter_context(local_provider(model.target[1],model.name,reserve,bridge.receipt,remote=model.headers if model.external else None))
                 patch=config(identity,server.url,model.name,[] if group else plugins)
+                if capabilities and not group:configure_repository(patch,stack)
                 if signed is not None and not group:
                     folder=Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='skill16-',dir='/tmp')))
                     target=folder/'sales-handoff';target.mkdir(mode=0o700)

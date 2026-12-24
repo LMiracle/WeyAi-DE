@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WeyAi · 数字员工管理 v2.0.0</title>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WeyAi · 数字员工管理 v2.1.0-rc.1</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f2f5f8;color:#142b40;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;overflow-wrap:anywhere}header{background:#132c40;color:white;padding:16px 5%;display:flex;align-items:center;gap:12px;flex-wrap:wrap}header strong{font-size:20px;margin-right:auto}main{max-width:1100px;margin:auto;padding:20px}section,dialog{border:1px solid #d7e0e6;padding:22px;background:white;border-radius:14px;margin-bottom:18px}h1{font-size:25px}h2{font-size:18px;margin:0 0 16px}form,article,.line{display:flex;flex-wrap:wrap;gap:12px;align-items:end}article,.line{align-items:center;border-top:1px solid #e4e9ed;padding:14px 0;margin-top:12px}b{margin-right:auto}label{display:grid;gap:4px;flex:1 1 160px;min-width:0}input,select,button,textarea{font:inherit;min-height:44px;padding:8px 12px;border:1px solid #adbfcb;border-radius:8px;min-width:0;max-width:100%;background:white;color:inherit}button{cursor:pointer;color:#155c59;font-weight:600}form button{background:#08645e;color:white;border:none}button:hover{box-shadow:0 0 0 2px #71b9b0}button:disabled{opacity:.55;cursor:wait}small{color:#496277;font-size:14px}em{background:#e1f4ed;color:#126048;padding:4px 10px;border-radius:6px;font-style:normal}.danger,#error{color:#a12b26}details{width:100%}summary{cursor:pointer;padding:8px 0}dialog{margin:auto;width:min(490px,90%)}dialog input{width:100%;margin-bottom:14px}dialog::backdrop{background:#10273880}#login{max-width:480px;margin:12vh auto}#error{position:sticky;top:0;background:#fff1ed;z-index:2}#error:not(:empty){padding:14px}output{color:#185c54} [hidden]{display:none!important}
 #onboard fieldset{width:100%;min-width:0;border:1px solid #adbfcb;border-radius:8px}#onboard fieldset label{display:flex;align-items:center;gap:8px;min-height:44px}#pluginBox label{display:inline-flex;margin-right:16px}#onboard input[type=checkbox]{min-height:20px;width:20px;flex-shrink:0;accent-color:#08645e}
@@ -25,7 +25,9 @@
 </fieldset>
 <div class="line"><button id="nodeRefresh">刷新节点</button><label class="auto"><input type="checkbox" role="switch" id="nodeAuto">每 30 秒自动刷新</label><small id="nodeNotice" role="status"></small></div>
 <div id="nodeRows"></div></fieldset></section>
-<div id="enterprise"><section id="versions51" hidden><h2>版本中心 · 数字员工</h2><small>已批准的候选版本。节点缺少镜像时会从已配置的发布库获取，校验失败不会停机。</small><div id="catalog51"></div><div id="batch52"></div></section><section><h2>组织与成员</h2><form id="createDepartment"><label>部门名称<input name="name" required></label><label>上级部门<select name="parent"></select></label><button>新增部门</button></form><p id="departments"></p><form id="createMember"><label>成员姓名<input name="name" required></label><label>所属部门<select name="department" required></select></label><button>添加成员</button></form><div id="members"></div></section>
+<div id="enterprise"><section id="repoBinding"><h2>企业能力仓库</h2><small id="repoBound"></small>
+<div class="line"><button type="button" id="repoConnect">验证并绑定</button><button type="button" id="repoCheck">检查授权</button><button type="button" id="repoDisconnect">解除绑定</button></div>
+<small id="repoHealth" role="status"></small><small>核对现有 WeyToken 用户及企业身份，无需跳转。解除后禁止新下发，已部署的能力不受影响。</small></section><section id="versions51" hidden><h2>版本中心 · 数字员工</h2><small>已批准的候选版本。节点缺少镜像时会从已配置的发布库获取，校验失败不会停机。</small><div id="catalog51"></div><div id="batch52"></div></section><section><h2>组织与成员</h2><form id="createDepartment"><label>部门名称<input name="name" required></label><label>上级部门<select name="parent"></select></label><button>新增部门</button></form><p id="departments"></p><form id="createMember"><label>成员姓名<input name="name" required></label><label>所属部门<select name="department" required></select></label><button>添加成员</button></form><div id="members"></div></section>
 <section><h2>数字员工</h2><form id="onboard"><label id="placementBox" hidden>部署位置<select id="placement"></select></label><label>员工姓名<input name="name" required maxlength="48"></label><label>岗位<input name="role" required maxlength="48"></label><label>负责人<select name="owner" required></select></label><label>授权模型<select name="modelName" required></select></label><small id="modelHint" role="status"></small>
 <fieldset id="employeeProvider" hidden disabled><legend>员工专属模型授权</legend>
 <small id="providerRoute"></small><label>员工 APIKey<input name="apiKey" type="password" required autocomplete="new-password" minlength="8" maxlength="4096"></label>
@@ -38,8 +40,11 @@
 <details id="weyaiCatalog"><summary>WeyAi 3 插件与运行支持</summary>
 <p>MemOS 长期记忆 · 本地员工默认启用。仅记录负责人私聊问答，群聊不读取；WeyToken 仅在明确授权工作区后使用长期记忆。向量服务不可用时使用关键词检索。</p>
 <p>待适配的可选能力：企业知识库（需要企业授权）、媒体、语音、节省助手、远程连接。</p>
-<small>品牌、账号、旧数据导入与插件仓库属于桌面或平台功能，不按员工配置。</small></details>
-<fieldset id="pluginBox" hidden><legend>员工插件</legend></fieldset><details><summary>工作档案与记忆</summary><label>岗位说明<textarea name="agent" maxlength="1000"></textarea></label><label>人格<textarea name="soul" maxlength="1000"></textarea></label><label>记忆<textarea name="memory" maxlength="1000"></textarea></label><label>规则<textarea name="rules" maxlength="1000"></textarea></label></details><button>确认入职</button><small>请先添加负责人。每名员工独占一个运行实例。</small></form><div id="employees"></div></section></div></div></main>
+<small>品牌、账号、旧数据导入属于桌面或平台功能，不按员工配置。</small></details>
+<details id="repoPicker"><summary>从企业仓库选择插件和技能</summary>
+<small>仅用于动态节点的负责人私聊。支持编辑器、文件展示两类声明包和最多 8 个单文件技能；外部模型须先授权工作区。</small>
+<div class="line"><select id="repoKind" aria-label="仓库类型"><option value="plugin">插件</option><option value="skill">技能</option></select><input id="repoQuery" maxlength="100" placeholder="搜索企业或公共资源"><button type="button" id="repoSearch">查询仓库</button></div>
+<div id="repoStatus" role="status"></div><div id="repoList"></div><div id="repoChosen"></div></details><fieldset id="pluginBox" hidden><legend>员工插件</legend></fieldset><details><summary>工作档案与记忆</summary><label>岗位说明<textarea name="agent" maxlength="1000"></textarea></label><label>人格<textarea name="soul" maxlength="1000"></textarea></label><label>记忆<textarea name="memory" maxlength="1000"></textarea></label><label>规则<textarea name="rules" maxlength="1000"></textarea></label></details><button>确认入职</button><small>请先添加负责人。每名员工独占一个运行实例。</small></form><div id="employees"></div></section></div></div></main>
 <dialog><h2 id="keyTitle"></h2><p>凭证仅显示一次，请保存并安全转交。</p><input id="issued" aria-label="新凭证" readonly><button id="saved">已保存</button></dialog>
 <dialog id="scopeDialog" aria-label="服务对象"></dialog><dialog id="weyDialog" aria-labelledby="weyTitle">
 <h2 id="weyTitle">绑定 WeyAi</h2><p id="weyMember"></p>
@@ -247,18 +252,77 @@ async function updateNode(scope,body){
 }
 $('#nodeRefresh').onclick=loadNodes;
 setInterval(()=>{if($('#nodeAuto').checked&&!document.hidden&&!busy)loadNodes()},30000);
+const repoSelected=new Map();let repoEpoch=0;
+function showRepositoryBinding(binding){
+ const info=$('#repoBinding');info.hidden=!binding;if(!binding)return;
+ const scope=tenantId,rev=binding.revision;
+ if(info.dataset.scope!==scope+':'+rev){resetRepository();$('#repoHealth').textContent='';info.dataset.scope=scope+':'+rev}
+ $('#repoBound').textContent=binding.enabled?'已绑定组织 '+binding.orgId+' · 授权状态以实时检查为准':'当前企业未绑定';
+ $('#repoPicker').hidden=!binding.enabled;
+ for(const [id,op] of [['repoConnect','repositoryConnect'],['repoCheck','repositoryStatus'],['repoDisconnect','repositoryDisconnect']]){
+  const button=$('#'+id);button.hidden=(id==='repoConnect')===binding.enabled;
+  button.onclick=()=>task(async()=>{
+   if(scope!==tenantId)throw Error('STALE');
+   if(id==='repoDisconnect'&&!confirm('解除当前企业仓库绑定？已有员工保持原配置。'))return;
+   $('#repoHealth').textContent='';
+   const result=await api(op,id==='repoCheck'?{}:{revision:rev});
+   if(scope!==tenantId||result.tenantId!==scope)throw Error('STALE');
+   if(id!=='repoCheck')await refresh();
+   if(scope===tenantId)$('#repoHealth').textContent=result.enabled?'授权有效 · 企业 '+result.orgId+' · 用户 '+result.userId:'已解除绑定';
+  });
+ }
+}
+function resetRepository(){
+ repoEpoch++;repoSelected.clear();$('#repoPicker').open=false;$('#repoQuery').value='';$('#repoKind').value='plugin';
+ for(const id of ['repoStatus','repoList','repoChosen'])$('#'+id).replaceChildren();
+}
+function showChosen(){
+ const box=$('#repoChosen');box.replaceChildren();
+ for(const [key,ref] of repoSelected){const kind=ref.kind;
+  const row=node(box,'div',`已选${kind==='skill'?'技能':'插件'}：${ref.name} @ ${ref.version} `);
+  const b=node(row,'button','移除');b.type='button';b.onclick=()=>{repoSelected.delete(key);showChosen()};
+ }
+}
+async function loadRepo(offset=0){
+ const tenant=tenantId,kind=$('#repoKind').value,q=$('#repoQuery').value.trim(),epoch=++repoEpoch;
+ const list=$('#repoList'),status=$('#repoStatus');list.replaceChildren();status.textContent='';
+ const data=await api('repositoryCatalog',{kind,q,offset});
+ if(tenant!==tenantId||epoch!==repoEpoch||data.tenantId!==tenant)return;
+ status.textContent=`共 ${data.total} 项`;
+ for(const item of data.items){
+  const {name,version,sha256}=item,ref={kind,name,version,sha256};
+  const row=node(list,'div','');node(row,'b',`${item.title} · ${version} · ${item.audience==='public'?'公共':'本企业'}`);
+  node(row,'small',`${name} · ${item.description}`);
+  if(!item.compatible){node(row,'small','运行时版本不匹配或包过大');continue}
+  const b=node(row,'button','校验并选择');b.type='button';b.onclick=()=>task(async()=>{
+   if(tenant!==tenantId||epoch!==repoEpoch)return;
+   const next=new Map(repoSelected);next.set(kind+':'+name,ref);
+   const result=await api('repositoryPreview',{repository:[...next.values()]});
+   if(tenant!==tenantId||epoch!==repoEpoch||result.tenantId!==tenant)return;
+   repoSelected.set(kind+':'+name,ref);showChosen();
+   const checked=result.items.find(x=>x.kind===kind&&x.name===name);
+   status.textContent=kind==='plugin'?'包含工具：'+(checked.tools||[checked.tool]).join('、'):'已校验技能：'+name;
+  });
+ }
+ for(const [page,title] of [[offset-10,'上一页'],[offset+10,'下一页']])if(page>=0&&page<data.total){const b=node(list,'button',title);b.type='button';b.onclick=()=>task(()=>loadRepo(page))}
+}
+$('#repoSearch').onclick=()=>task(()=>loadRepo());
+$('#repoQuery').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('#repoSearch').click()}};
+$('#repoKind').onchange=()=>{repoEpoch++;$('#repoList').replaceChildren();$('#repoStatus').textContent=''};
 function clearScope(){
+ $('#capabilityManager')?.close();
+ resetRepository();
   $('#scopeDialog').close();
   $('#weyDialog').close();
   $('#enterprise').hidden=true;
   for(const f of document.querySelectorAll('#enterprise form'))f.reset();
   for(const id of ['members','employees','departments','pluginBox'])$('#'+id).replaceChildren();
-  for(const el of document.querySelectorAll('#enterprise select'))el.replaceChildren();
+  for(const el of document.querySelectorAll('#enterprise select:not(#repoKind)'))el.replaceChildren();
   $('#issued').value=$('#liveNotice').textContent='';
 }
 $('#tenantPicker').onchange=()=>task(async()=>{tenantId=$('#tenantPicker').value;clearScope();await refresh()});
 async function api(op,body={},global=false){if(!global&&!globalOps.has(op)&&tenantId)body={...body,tenantId};const res=await fetch((location.pathname.startsWith('/admin/')?'/admin/api/':'/api/')+op,{method:'POST',headers:{...(token?{Authorization:'Bearer '+token}:{}),'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await res.json();if(data.error==='SESSION_EXPIRED'){endSession();throw Error('SESSION_EXPIRED')}if(!res.ok)throw Error(data.error||res.status);return data}
-async function task(fn){if(busy)return;displayRevision++;busy=true;$('#tenantPicker').disabled=true;$('#error').textContent='';document.querySelectorAll('button').forEach(b=>b.disabled=true);try{await fn()}catch(e){$('#error').textContent=({PROFILE_ORIGIN:'请核对该企业已登记的 HTTPS 服务地址',PROFILE_KEY:'签发密钥不可用，请联系部署管理员',NODE_OFFLINE:'部署节点离线',NODE_MODEL_UNAVAILABLE:'节点不支持该模型或插件组合',NODE_KEY_UNAVAILABLE:'尚未核验节点加密公钥，请先配置',NODE_KEY_DRIFT:'节点加密公钥发生变化，请重新核验',NODE_KEY_REUSE:'目标与源节点使用相同密钥，请配置独立密钥',NODE_BUSY:'节点任务尚未结束',LOGIN_FAILED:'账号或密码错误',LOGIN_LIMIT:'尝试次数过多，请一分钟后再试',LOGIN_UNAVAILABLE:'管理员尚未初始化，请联系部署人员',PASSWORD_UNCHANGED:'新密码不能与当前密码相同',MISMATCH:'两次输入的新密码不一致',FORBIDDEN:'没有操作权限',WORKSPACE_DENIED:'此企业或模型没有工作区授权，请核查加密下发配置',WORKSPACE_DRIFT:'运行实例工作区授权不符，请核查运行实例',PLUGIN_DENIED:'插件与当前模型不兼容',MODEL_DENIED:'当前企业未授权该模型，请先绑定模型或手动选择已授权模型',INVALID_BASE_URL:'请填写 HTTPS 地址，以 /v1 结尾，不含账号、查询参数或片段',ACCOUNT_BOUND:'该账号已绑定其他成员',ORG_CONFLICT:'企业绑定冲突，请检查企业 ID',KEY_IN_USE:'该密钥已绑定其他员工，请使用独立密钥',API_KEY_REQUIRED:'请填写员工专属 APIKey',ACTIVE_EMPLOYEES:'请先办理全部数字员工离职',KEY_UNAVAILABLE:'未挂载可用的模型密钥或加密密钥',KEY_UNCHANGED:'候选密钥与当前相同',STALE:'配置已变化，请重新查询',NODE_SCOPE_MISSING:'该节点尚未准备本企业隔离环境',NODE_UNASSIGNED:'当前企业未分配服务器，请在服务器资源池中授权',NODE_ENGINE_OFFLINE:'执行节点的 Docker 未运行',NODE_UPGRADE_REQUIRED:'节点需升级至 RC.4.2',NO_CAPACITY:'可用资源不足，请检查节点内存、磁盘或固定席位',NAME_IN_USE:'已有同名数字员工',SYNC_PENDING:'通讯录仍在同步，请稍后刷新'})[e.message]||'结果待核实，请刷新状态：'+e.message}finally{busy=false;$('#tenantPicker').disabled=false;document.querySelectorAll('button').forEach(b=>b.disabled=false)}}
+async function task(fn){if(busy)return;displayRevision++;busy=true;$('#tenantPicker').disabled=true;$('#error').textContent='';document.querySelectorAll('button').forEach(b=>b.disabled=true);try{await fn()}catch(e){$('#error').textContent=({REPO_DISABLED:'请先绑定当前企业仓库',REPO_SIZE:'能力包过大或选择数量超限',REPO_USER:'仓库用户未绑定当前企业的启用成员，请核对用户 ID',REPO_ORG:'请先绑定当前企业的 WeyToken 组织，或核对授权企业',REPO_AUTH:'当前企业仓库未授权或授权已失效',REPO_NETWORK:'无法连接企业仓库',REPO_DIGEST:'仓库包摘要校验失败',REPO_STALE:'版本已更新，请重新选择',REPO_ENGINE:'当前运行时版本不兼容',REPO_WORKER:'请先部署支持仓库的员工镜像',REPO_CONFLICT:'同类能力冲突，请移除重复选择',REPO_FORMAT:'不支持此包：仅支持编辑器、文件展示声明包或单文件技能',REPO_UNAVAILABLE:'资源不可用或已下架',REPO_DYNAMIC_ONLY:'请先选择动态节点',PROFILE_ORIGIN:'请核对该企业已登记的 HTTPS 服务地址',PROFILE_KEY:'签发密钥不可用，请联系部署管理员',NODE_OFFLINE:'部署节点离线',NODE_MODEL_UNAVAILABLE:'节点不支持该模型或插件组合',NODE_KEY_UNAVAILABLE:'尚未核验节点加密公钥，请先配置',NODE_KEY_DRIFT:'节点加密公钥发生变化，请重新核验',NODE_KEY_REUSE:'目标与源节点使用相同密钥，请配置独立密钥',NODE_BUSY:'节点任务尚未结束',LOGIN_FAILED:'账号或密码错误',LOGIN_LIMIT:'尝试次数过多，请一分钟后再试',LOGIN_UNAVAILABLE:'管理员尚未初始化，请联系部署人员',PASSWORD_UNCHANGED:'新密码不能与当前密码相同',MISMATCH:'两次输入的新密码不一致',FORBIDDEN:'没有操作权限',WORKSPACE_DENIED:'此企业或模型没有工作区授权，请核查加密下发配置',WORKSPACE_DRIFT:'运行实例工作区授权不符，请核查运行实例',PLUGIN_DENIED:'插件与当前模型不兼容',MODEL_DENIED:'当前企业未授权该模型，请先绑定模型或手动选择已授权模型',INVALID_BASE_URL:'请填写 HTTPS 地址，以 /v1 结尾，不含账号、查询参数或片段',ACCOUNT_BOUND:'该账号已绑定其他成员',ORG_CONFLICT:'企业绑定冲突，请检查企业 ID',KEY_IN_USE:'该密钥已绑定其他员工，请使用独立密钥',API_KEY_REQUIRED:'请填写员工专属 APIKey',ACTIVE_EMPLOYEES:'请先办理全部数字员工离职',KEY_UNAVAILABLE:'未挂载可用的模型密钥或加密密钥',KEY_UNCHANGED:'候选密钥与当前相同',STALE:'配置已变化，请重新查询',NODE_SCOPE_MISSING:'该节点尚未准备本企业隔离环境',NODE_UNASSIGNED:'当前企业未分配服务器，请在服务器资源池中授权',NODE_ENGINE_OFFLINE:'执行节点的 Docker 未运行',NODE_UPGRADE_REQUIRED:'节点需升级至 RC.4.2',NO_CAPACITY:'可用资源不足，请检查节点内存、磁盘或固定席位',NAME_IN_USE:'已有同名数字员工',SYNC_PENDING:'通讯录仍在同步，请稍后刷新'})[e.message]||'结果待核实，请刷新状态：'+e.message}finally{busy=false;$('#tenantPicker').disabled=false;document.querySelectorAll('button').forEach(b=>b.disabled=false)}}
 function node(parent,tag,text){const el=document.createElement(tag);el.textContent=text;parent.append(el);return el}
 function action(row,label,fn,danger=false){const b=node(row,'button',label);if(danger)b.className='danger';b.onclick=()=>task(fn);return b}
 function select(el,rows){el.replaceChildren(...rows.map(r=>new Option(r.name,r.id)))}
@@ -317,7 +381,7 @@ async function refresh(){
  if(!current)return;
  $('#enterprise').hidden=true;
  const s=await api('state');if(s.actor.tenant!==tenantId)throw Error('STALE');
- $('#enterprise').hidden=false;$('#title').textContent=current.name;
+ $('#enterprise').hidden=false;$('#title').textContent=current.name;showRepositoryBinding(s.repositoryBinding);
 
 for(const id of ['members','employees'])$('#'+id).replaceChildren();
 for(const item of s.members){const row=node($('#members'),'div','');row.className='line';node(row,'b',item.name);node(row,'small',item.active?'已启用':'已停用');const dep=node(row,'select','');dep.setAttribute('aria-label',item.name+'的部门');select(dep,s.departments);dep.value=item.department;action(row,item.weyUser?`WeyAi · ${item.weyOrg} / ${item.weyUser}`:'绑定 WeyAi',()=>openWey(item));action(row,'调岗',()=>change('moveMember',{id:item.id,department:dep.value}));action(row,item.active?'停用':'启用',()=>{if(!item.active||confirm('停用 '+item.name+' 并暂停关联员工？'))return change('setMember',{id:item.id,active:!item.active})},item.active)}
@@ -432,7 +496,7 @@ for(const [name,pin] of Object.entries(s.versionCatalog||{})){
 }
 }
 function nodeSnapshot(s,e){
- return e.nodeId?JSON.stringify([e.nodeId,e.workerImage,e.retention53,e.schedule53,e.snapshots53,e.rollout,e.upgrade,e.snapshot,e.upgradeVersions,e.upgradeCheck,e.status,e.modelGrant,e.keyRevision,e.kbRevision,e.kbRetryTask,e.lifecycleOp,e.lifecycleError,e.modelName,e.taskStage,e.taskError,e.migration,s.migrationNodes,s.deploymentNodes,migrationTargets(s,e).length]):'';
+ return e.nodeId?JSON.stringify([e.nodeId,e.workerImage,e.retention53,e.schedule53,e.snapshots53,e.rollout,e.upgrade,e.snapshot,e.upgradeVersions,e.upgradeCheck,e.status,e.modelGrant,e.repoRevision,e.repoFailure,s.repositoryBinding?.revision,e.keyRevision,e.kbRevision,e.kbRetryTask,e.lifecycleOp,e.lifecycleError,e.modelName,e.taskStage,e.taskError,e.migration,s.migrationNodes,s.deploymentNodes,migrationTargets(s,e).length]):'';
 }
 function migrationControls(row,s,e){
  const label=id=>{
@@ -552,8 +616,44 @@ async function editService(s,e){
  };
  render();dialog.showModal();
 }
+function manageRepository(s,e){
+ const scope=tenantId,dialog=node(document.body,'dialog','');dialog.id='capabilityManager';
+ dialog.onclose=()=>dialog.remove();
+ const chosen=new Map(),key=x=>x.kind+':'+x.name;
+ node(dialog,'h2',e.name+' · 能力管理');node(dialog,'small','版本 '+e.repoRevision+' · 只变更仓库能力。收到节点回执后请手动恢复。');
+ const list=node(dialog,'section',''),search=node(dialog,'input','');search.placeholder='搜索名称';
+ const kind=node(dialog,'select','');node(kind,'option','插件').value='plugin';node(kind,'option','技能').value='skill';
+ const found=node(dialog,'section',''),error=node(dialog,'output','');
+ let locked=false;
+ function button(parent,title,fn){const b=node(parent,'button',title);b.type='button';b.onclick=async()=>{
+  if(locked)return;locked=true;error.textContent='';dialog.inert=true;
+  try{if(scope!==tenantId)throw Error('STALE');await fn()}
+  catch(ex){error.textContent='操作未确认：'+ex.message}
+  finally{locked=false;dialog.inert=false}
+ };return b}
+ function render(items){chosen.clear();list.replaceChildren();for(const x of items){chosen.set(key(x),x);const row=node(list,'div',x.name+' @ '+x.version+' ');button(row,'移除',()=>render([...chosen.values()].filter(y=>key(y)!==key(x))))}
+ if(!chosen.size)node(list,'small','未选择仓库能力，保留系统必备工具。')}
+ render(e.repository||[]);
+ async function query(offset=0){const res=await api('repositoryCatalog',{kind:kind.value,q:search.value.trim(),offset});if(res.tenantId!==scope||scope!==tenantId)return;
+ found.replaceChildren();for(const {kind,name,version,sha256,compatible} of res.items){const ref={kind,name,version,sha256};const row=node(found,'div',name+' @ '+version+' ');
+ if(compatible)button(row,'添加或更新',()=>{chosen.set(key(ref),ref);render([...chosen.values()])});else node(row,'small','版本不兼容')}
+ if(!res.total)node(found,'small','无匹配资源');if(offset)button(found,'上一页',()=>query(offset-10));if(offset+10<res.total)button(found,'下一页',()=>query(offset+10))}
+ if(s.repositoryBinding?.enabled)button(dialog,'查询仓库',()=>query());
+ if(e.repoPrevious)button(dialog,'载入上一版',()=>render(e.repoPrevious));
+ if(e.repoHistory?.length){const history=node(dialog,'details','');node(history,'summary','变更记录');for(const x of e.repoHistory)node(history,'small',x.created+' UTC · 版本 '+x.revision+' · '+(x.items.map(i=>i.name+'@'+i.version).join('、')||'已移除全部仓库能力'))}
+ button(dialog,'应用变更',async()=>{const repository=[...chosen.values()];if(!confirm('确认变更 '+e.name+' 的仓库能力？\n'+(repository.map(x=>x.name+' @ '+x.version).join('\n')||'移除全部仓库能力')))return;
+ const result=await api('repositoryApply',{id:e.id,revision:e.repoRevision,repository});if(result.id!==e.id||result.revision!==e.repoRevision+1)throw Error('STALE');dialog.close();await refresh()});
+ button(dialog,'取消',()=>dialog.close());dialog.showModal();
+}
 function employeeRow(s,e){const plugins=Object.entries(s.pluginCatalog||{}),row=document.createElement('article'),body={id:e.id};row.dataset.id=e.id;row.dataset.state=e.runtimeStatus||e.status;row.dataset.grant=e.modelGrant;node(row,'b',e.name+' · '+e.role);node(row,'small','负责人：'+s.members.find(m=>m.id===e.owner)?.name);node(row,'em',({failed:'部署失败',fault:'运行故障',reconnecting:'通信重连中',unknown:'状态待确认'})[e.runtimeStatus]||statusName[e.runtimeStatus||e.status]);node(row,'small',(e.modelName.startsWith('openai/')?'外部 · ':'Ollama · ')+e.modelName);if(e.dshWorkspace)node(row,'small','负责人私聊 · 外部模型可处理上下文与文件');
 if(['running','paused'].includes(e.status)&&(!e.migration||['complete','cancelled'].includes(e.migration.stage))&&(!e.rollout||['done','failed','rolledBack'].includes(e.rollout.stage)))action(row,'服务对象',()=>editService(s,e));
+if(e.repository?.length){
+ const details=node(row,'details','');node(details,'summary','仓库能力清单 · '+e.repository.length+' 项');
+ for(const x of e.repository){
+  const tools=e.repositoryTools?.[x.name];
+  node(details,'small',(x.kind==='plugin'?'插件':'技能')+' · '+x.name+' @ '+x.version+(x.kind==='plugin'&&tools?.length?' · '+tools.join('、'):'')+' · SHA256 '+x.sha256.slice(0,12));
+ }
+}
 const extras=(e.plugins||[]).filter(optional);if(extras.length)node(row,'small','可选插件：'+extras.map(id=>s.pluginCatalog[id]||id).join('、'));
 if(e.nodeId){
   row.dataset.nodeSnapshot=nodeSnapshot(s,e);
@@ -561,6 +661,30 @@ if(e.nodeId){
   if(e.taskStage==='pending')node(row,'small','节点正在处理，请等待回执');
   else if(e.taskError)node(row,'small','任务失败：'+e.taskError);
   if(e.status==='retired'){node(row,'small','已离职 · 原节点工作区已保留');return row}
+  if(e.repository?.length&&Number.isInteger(e.repoRevision)&&!e.lifecycleOp&&['running','paused'].includes(e.runtimeStatus)){
+   const result=node(row,'small','运行状态：未核对');result.dataset.repoRuntime='unknown';result.setAttribute('role','status');
+   action(row,'核对运行状态',async()=>{
+    if(!row.isConnected||tenantId!==s.actor.tenant)throw Error('STALE');
+    const query={id:e.id,revision:e.repoRevision};result.textContent='正在核对员工加载清单…';result.dataset.repoRuntime='pending';
+    try{
+     let data=await api('repositoryProbe',query);
+     for(let i=0;data.status==='pending'&&i<30;i++){
+      await new Promise(resolve=>setTimeout(resolve,1000));
+      if(!row.isConnected||tenantId!==s.actor.tenant)throw Error('STALE');
+      data=await api('repositoryProbe',{...query,taskId:data.taskId});
+     }
+     const labels={active:'加载清单一致，运行时已处理对话',loaded:'加载清单一致，尚无执行确认',drift:'加载清单或版本不一致，请暂停员工排查'};
+     result.dataset.repoRuntime=labels[data.status]?data.status:'unknown';
+     result.textContent='本次核对 · '+new Date().toLocaleTimeString()+' · '+(labels[data.status]||'暂时无法确认，请稍后重试');
+    }catch(err){result.textContent='运行状态：暂时无法确认';result.dataset.repoRuntime='unknown';throw err}
+   });
+  }
+  if(e.repoFailure==='REPO_ROLLED_BACK')node(row,'small','上次变更失败，节点已确认恢复原能力。可重新配置或恢复员工。');
+  if(Number.isInteger(e.repoRevision)){
+   node(row,'small',`仓库能力 · 版本 ${e.repoRevision} · ${e.repository?.length||0} 项`+(e.repoRevision?' · 最近变更已回执':''));
+   if(!e.lifecycleOp&&e.runtimeStatus==='paused'&&e.taskStage!=='pending')action(row,'能力管理',()=>manageRepository(s,e));
+   else if(!e.lifecycleOp&&e.status==='running')node(row,'small','暂停员工后可调整仓库能力。');
+  }
   if(e.lifecycleOp){
    if(e.lifecycleOp==='kbPolicy'&&e.kbRetryTask&&e.lifecycleError==='KB_DELIVERY_FAILED'){
     node(row,'small','知识库授权下发失败。员工保持暂停，可重新下发原策略。');
@@ -569,7 +693,7 @@ if(e.nodeId){
      if(confirm('仅重新下发「'+e.name+'」上次的知识库策略，不恢复模型授权。'))await change('retryKnowledge',{...body,revision:e.kbRevision,taskId:e.kbRetryTask});
     });return row;
    }
-   node(row,'small',(e.lifecycleOp==='kbPolicy'?'更新知识库授权':e.lifecycleOp==='replaceKey'?'更换密钥':'离职归档')+(e.lifecycleError?'待核实：'+e.lifecycleError:'处理中，等待节点回执'));return row
+   node(row,'small',(e.lifecycleOp==='repoApply'?'变更仓库能力':e.lifecycleOp==='kbPolicy'?'更新知识库授权':e.lifecycleOp==='replaceKey'?'更换密钥':'离职归档')+(e.lifecycleError?'待核实：'+e.lifecycleError:'处理中，等待节点回执'));return row
   }
   if(migrationControls(row,s,e))return row;
   if(e.workerImage){
@@ -844,6 +968,11 @@ for(const form of document.querySelectorAll('#workspace form:not(#nodeInvite)'))
     body.requestId=crypto.randomUUID().replaceAll('-','');
   }
   body.plugins=fd.getAll('plugins');
+  if(repoSelected.size){
+   if(!body.requestId)throw Error('REPO_DYNAMIC_ONLY');
+   body.repository=Array.from(repoSelected.values());
+   if(!confirm('确认下发以下仓库能力？\n'+body.repository.map(x=>x.name+' @ '+x.version).join('\n')))return;
+  }
   if(body.apiKey){body.expectedBaseUrl=form.elements.apiKey.dataset.route;form.elements.apiKey.value=''}
   if(form.elements.modelName.dataset.authorized!=='true')throw Error('MODEL_DENIED');
   if(fd.has('dshWorkspace')){
@@ -851,7 +980,7 @@ for(const form of document.querySelectorAll('#workspace form:not(#nodeInvite)'))
     if(!confirm(`允许 ${body.modelName} 处理 ${body.name} 的负责人私聊上下文、档案、记忆、附件、文件和工具结果，并使用该员工的密钥进行记忆向量化及深度学习？`))return;
     body.dshWorkspace=true;
   }
-}for(const k of ['unitFen','budgetFen','inputRate','outputRate'])if(k in body)body[k]=Number(body[k]);if(form.id==='setBaseUrl'){$('#onboard [name=apiKey]').value='';if(!confirm('确认将新员工的推理地址设为 '+body.url+'？已有员工不变。'))return}const data=await api(form.id,body);form.reset();if(form.id==='createTenant'){tenantId=data.id;clearScope()}if(form.id!=='createMember'&&data.token){$('#issued').value=data.token;$('#keyTitle').textContent='成员会话凭证';$('dialog').showModal()}await refresh()})};$('#saved').onclick=()=>$('dialog').close();$('dialog').onclose=()=>$('#issued').value='';
+}for(const k of ['unitFen','budgetFen','inputRate','outputRate'])if(k in body)body[k]=Number(body[k]);if(form.id==='setBaseUrl'){$('#onboard [name=apiKey]').value='';if(!confirm('确认将新员工的推理地址设为 '+body.url+'？已有员工不变。'))return}const data=await api(form.id,body);form.reset();if(form.id==='onboard')resetRepository();if(form.id==='createTenant'){tenantId=data.id;clearScope()}if(form.id!=='createMember'&&data.token){$('#issued').value=data.token;$('#keyTitle').textContent='成员会话凭证';$('dialog').showModal()}await refresh()})};$('#saved').onclick=()=>$('dialog').close();$('dialog').onclose=()=>$('#issued').value='';
 $('#probeHost').onclick=async()=>{
   const scope=nodeScope,output=$('#probeResult'),target=$('#sshAlias').value.trim();
   if(!scope||scope.probing)return;

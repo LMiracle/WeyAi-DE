@@ -1185,6 +1185,35 @@ class Worker:
                 except Exception:
                     attach(self.host,self.model,self.meta['boot']);raise
                 self.host.plugin_status='pending'
+            elif op=='repoApply':
+                if not self.host or not self.node_id or status!='paused':raise ValueError('PAUSE_FIRST')
+                boot=self.meta['boot'];rev=self.meta.get('repoRevision',0)
+                require(set(body)=={'tenant','employee','revision','repository','previousHashes'} and type(body['revision']) is int and
+                        body['tenant']==boot['tenant'] and body['employee']==boot['employee'] and type(body['repository']) is list,'REPO_INVALID')
+                if body['revision']==rev:
+                    prior=[item['sha256'] for item in boot.get('repository',[])]
+                    require(prior==body['previousHashes'],'REPO_DRIFT')
+                    from employee_dsh import attach
+                    updated=dict(boot);updated.pop('repository',None)
+                    if body['repository']:updated['repository']=body['repository']
+                    self.host.dsh_close()
+                    try:
+                        attach(self.host,self.model,updated)
+                        self.save(boot=updated,repoRevision=rev+1)
+                    except Exception:
+                        self.host.dsh_close()
+                        # A rename may already have committed before a directory fsync failure.
+                        durable=json.loads(self.control.read_bytes())
+                        require(durable==self.meta,'REPO_UNCERTAIN')
+                        attach(self.host,self.model,durable['boot'])
+                        if durable.get('repoRevision',0)==rev and durable['boot']==boot:
+                            hashes=getattr(self.host,'repository_hashes',[]) if prior else []
+                            require(hashes==prior,'REPO_DRIFT')
+                            return dict(ok=True,status='paused',employee=boot['employee'],repoRevision=rev,
+                                        repositoryHashes=hashes,repoRolledBack=True)
+                        raise
+                    self.host.plugin_status='pending'
+                else:require(body['revision']==rev-1 and rev>0 and boot.get('repository',[])==body['repository'],'STALE')
             elif op=='kbPolicy':
                 require(self.node_id and self.model.wey_token and status=='paused','KB_STATE')
                 boot=self.meta['boot'];rev=self.meta.get('kbRevision',0)
@@ -1252,9 +1281,11 @@ class Worker:
                     self.save(status='retired',retired=self.meta['retired']+[self.meta['boot']['employee']])
                     self.host=self.peer=self.direct=None
                 else: require(op in ('state','resume','restore'),'OPERATION')
-            result = dict(ok=True,status=self.meta['status'],used=0,runtimeVersion='2.0.0-rc.4')
+            result = dict(ok=True,status=self.meta['status'],used=0,runtimeVersion='2.1.0-rc.1')
             if self.host:
                 unit,budget=self.host.bridge.cost
+                result['repoRevision']=self.meta.get('repoRevision',0)
+                if self.meta['boot'].get('repository'):result['repositoryHashes']=getattr(self.host,'repository_hashes',[])
                 result.update(resident=self.meta['boot']['expires'] is None,reconnecting=self.reconnecting,leaseExpired=deadline(self.meta['boot'])<=time.time(),skillDigest=self.meta['boot'].get('skillDigest'),skillRevision=self.meta['boot'].get('skillRevision',0),dshWorkspace=self.meta['boot'].get('dshWorkspace',False),plugins=self.meta['boot'].get('plugins',[]),sealed='sealedGrant' in self.meta['boot'],pluginStatus=getattr(self.host,'plugin_status','pending'),memoryStatus=getattr(self.host,'memory_status','pending'))
                 if self.model.external:
                     result.update(kbRevision=self.meta.get('kbRevision',0),keyRevision=self.meta.get('keyRevision',0),standby=not self.model.wey_token and 'DE_MODEL_STANDBY_FILE' in self.model_env)

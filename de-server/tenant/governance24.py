@@ -23,6 +23,76 @@ class Governance:
                 db.execute('ALTER TABLE placements20 ADD COLUMN kbrev INTEGER NOT NULL DEFAULT 0')
                 db.execute('ALTER TABLE placements20 ADD COLUMN kbpolicy TEXT')
 
+            db.execute('CREATE TABLE IF NOT EXISTS repo_probe21(tenant TEXT,employee TEXT,revision INTEGER,container TEXT,task TEXT,PRIMARY KEY(tenant,employee))')
+            db.execute("""CREATE TABLE IF NOT EXISTS repo_changes21(
+                tenant TEXT,employee TEXT,revision INTEGER,previous TEXT,manifest TEXT,task TEXT,created TEXT DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY(tenant,employee,revision))""")
+
+            db.execute("""CREATE TABLE IF NOT EXISTS repo_rejections21(
+                tenant TEXT,employee TEXT,revision INTEGER,task TEXT PRIMARY KEY,created TEXT DEFAULT CURRENT_TIMESTAMP)""")
+
+    @staticmethod
+    def _refs(items):return [{k:r[k] for k in ('kind','name','version','sha256')} for r in items]
+
+    def probe(self,t,e,rev,task=None):
+        if type(rev) is not int or (task is not None and type(task) is not str):raise ValueError('INVALID_REQUEST')
+        place=self.p.state(t,e)
+        if not place or not place['container'] or place['stage'] not in ('running','paused'):raise ValueError('NOT_READY')
+        state=self.public(t,e)
+        if state['lifecycleOp']:raise ValueError('NODE_BUSY')
+        if state['repoRevision']!=rev:raise ValueError('STALE')
+        profile=self.fleet.get(t,e)['profile'];items=profile.get('repository',[])
+        if not items or profile['imageId']!=os.getenv('DE_REPOSITORY_WORKER_IMAGE'):raise ValueError('REPO_WORKER')
+        expected=dict(revision=rev,hashes=[r['sha256'] for r in items],containerId=place['container'])
+        with self.fleet.transaction() as db:
+            row=db.execute('SELECT task FROM repo_probe21 WHERE tenant=? AND employee=? AND revision=? AND container=?',(t,e,rev,place['container'])).fetchone()
+        if task is not None and (not row or row[0]!=task):raise ValueError('STALE')
+        if row:
+            ack=self.p.tasks.get(t,row[0])
+            if (ack['taskId'],ack['employeeId'],ack['assignmentId'],ack['nodeId'])!=(row[0],e,place['assignment'],place['node']):raise ValueError('STALE')
+            if ack['status']=='pending':return dict(taskId=row[0],status='pending')
+            if task is not None:
+                if ack['containerId']!=place['container']:raise ValueError('STALE')
+                status={('verified',''):'loaded',('ready',''):'active',('failed','REPO_DRIFT'):'drift'}.get((ack['status'],ack['errorCode']),'unknown')
+                return dict(taskId=task,status=status,revision=rev)
+        result=self.p.tasks.enqueue(t,place['node'],e,place['assignment'],profile['imageId'],'repoProbe',expected,'probe21:'+secrets.token_hex(16))
+        with self.fleet.transaction() as db:
+            db.execute('INSERT OR REPLACE INTO repo_probe21 VALUES(?,?,?,?,?)',(t,e,rev,place['container'],result['taskId']))
+        return dict(taskId=result['taskId'],status='pending')
+
+    def capabilities(self,t,e,revision,items):
+        if type(revision) is not int or type(items) is not list:raise ValueError('INVALID_REQUEST')
+        with self.fleet.transaction() as db:
+            row=db.execute("""SELECT s.profile,s.status,p.stage FROM slots s JOIN placements20 p
+                ON s.id=p.employee AND p.tenant=s.tenant WHERE s.tenant=? AND s.id=?""",(t,e)).fetchone()
+            if not row:raise ValueError('NOT_FOUND')
+            if row['stage']!='paused' or row['status']!='paused':raise ValueError('PAUSE_FIRST')
+            profile=json.loads(row['profile'])
+            if not profile.get('imageId') or profile['imageId']!=os.getenv('DE_REPOSITORY_WORKER_IMAGE'):raise ValueError('REPO_WORKER')
+            if profile.get('modelName','').startswith('openai/') and not profile.get('dshWorkspace'):raise ValueError('WORKSPACE_GRANT')
+            if any(x.startswith('skill:') for x in profile.get('plugins',[])) and any(x['kind']=='skill' for x in items):raise ValueError('REPO_CONFLICT')
+            if db.execute('SELECT COALESCE(MAX(revision),0) FROM repo_changes21 WHERE tenant=? AND employee=?',(t,e)).fetchone()[0]!=revision:raise ValueError('STALE')
+            if profile.get('repository',[])==items:raise ValueError('REPO_UNCHANGED')
+            if db.execute('SELECT 1 FROM lifecycle24 WHERE employee=?',(e,)).fetchone():raise ValueError('NODE_BUSY')
+            db.execute("INSERT INTO lifecycle24(employee,tenant,operation,nonce,revision,delivery) VALUES(?,?,'repoApply',?,?,?)",(e,t,secrets.token_hex(16),revision,json.dumps(items)))
+        self.reconcile()
+        return dict(id=e,status='pending',revision=revision+1)
+
+    def _capability_receipt(self,j,p):
+        t,e,rev=j['tenant'],j['employee'],j['revision']
+        with self.fleet.transaction() as db:
+            row=db.execute("""SELECT s.profile FROM slots s JOIN placements20 p ON s.id=p.employee AND p.tenant=s.tenant
+                JOIN lifecycle24 l ON l.employee=p.employee AND l.tenant=p.tenant
+                WHERE s.tenant=? AND s.id=? AND s.status='paused' AND p.stage='paused' AND p.container=? AND l.nonce=?""",(t,e,p['container'],j['nonce'])).fetchone()
+            if not row:raise ValueError('STALE')
+            profile=json.loads(row[0]);items=json.loads(j['delivery'])
+            previous=self._refs(profile.pop('repository',[]))
+            if items:profile['repository']=items
+            db.execute('INSERT INTO repo_changes21(tenant,employee,revision,previous,manifest,task) VALUES(?,?,?,?,?,?)',
+                       (t,e,rev+1,json.dumps(previous),json.dumps(self._refs(items)),j['task']))
+            db.execute('UPDATE slots SET profile=? WHERE tenant=? AND id=?',(json.dumps(profile),t,e))
+            db.execute('DELETE FROM lifecycle24 WHERE nonce=?',(j['nonce'],))
+
     def knowledge(self,t,b,org):
         if set(b)!={'id','revision','user','libraries'} or type(b['revision']) is not int:raise ValueError('INVALID_REQUEST')
         e=b['id'];libs=b['libraries'];user=b['user']
@@ -82,6 +152,12 @@ class Governance:
                 WHERE p.tenant=? AND p.employee=?''',(t,e)).fetchone()
             if not row:return {}
             data=dict(row);policy=json.loads(data.pop('kbpolicy') or 'null') or {}
+            history=db.execute('SELECT revision,previous,manifest,created FROM repo_changes21 WHERE tenant=? AND employee=? ORDER BY revision DESC LIMIT 5',(t,e)).fetchall()
+            data.update(repoRevision=history[0][0] if history else 0,repoPrevious=json.loads(history[0][1]) if history else None,
+                        repoHistory=[dict(revision=x[0],items=json.loads(x[2]),created=x[3]) for x in history])
+            rejected=db.execute('SELECT 1 FROM repo_rejections21 WHERE tenant=? AND employee=? AND revision=? LIMIT 1',
+                                (t,e,data['repoRevision'])).fetchone()
+            data['repoFailure']='REPO_ROLLED_BACK' if rejected and not data['lifecycleOp'] else None
             return dict(data,kbLibraries=policy.get('libraries',[]),kbUser=policy.get('user',''))
 
     def begin(self,t,op,b):
@@ -125,10 +201,16 @@ class Governance:
 
     def _step(self,j):
         t,e,nonce=j['tenant'],j['employee'],j['nonce'];p=self.p.state(t,e)
+        changing=j['operation']=='repoApply'
         knowledge=j['operation']=='kbPolicy'
         rotate=j['operation']=='replaceKey';rev=j['revision']
         if not j['task']:
-            if knowledge:
+            if changing:
+                previous=self.fleet.get(t,e)['profile'].get('repository',[])
+                boot=dict(tenant=t,employee=e,revision=rev,repository=json.loads(j['delivery']),
+                          previousHashes=[item['sha256'] for item in previous])
+                op,request='repoApply','repo:'+nonce
+            elif knowledge:
                 boot=dict(tenant=t,employee=e,revision=rev,policy=json.loads(j['delivery']))
                 op,request='kbPolicy','knowledge:'+nonce
             elif rotate:
@@ -143,10 +225,19 @@ class Governance:
             return
         ack=self.p.tasks.get(t,j['task'])
         if ack['status']=='pending':return
-        if (ack['taskId'],ack['nodeId'],ack['employeeId'],ack['assignmentId'],ack['containerId'],ack['status'],ack['errorCode'])!=(j['task'],p['node'],e,p['assignment'],p['container'],'paused' if rotate or knowledge else 'stopped',''):
+        if changing and (ack['taskId'],ack['nodeId'],ack['employeeId'],ack['assignmentId'],ack['containerId'],ack['status'],ack['errorCode'])==(
+                j['task'],p['node'],e,p['assignment'],p['container'],'failed','REPO_ROLLED_BACK'):
+            with self.fleet.transaction() as db:
+                if db.execute("""DELETE FROM lifecycle24 WHERE nonce=? AND task=? AND operation='repoApply'
+                    AND EXISTS(SELECT 1 FROM placements20 WHERE tenant=? AND employee=? AND stage='paused' AND container=?)""",
+                    (nonce,j['task'],t,e,p['container'])).rowcount==1:
+                    db.execute('INSERT INTO repo_rejections21(tenant,employee,revision,task) VALUES(?,?,?,?)',(t,e,rev,j['task']))
+            return
+        if (ack['taskId'],ack['nodeId'],ack['employeeId'],ack['assignmentId'],ack['containerId'],ack['status'],ack['errorCode'])!=(j['task'],p['node'],e,p['assignment'],p['container'],'paused' if rotate or knowledge or changing else 'stopped',''):
             reason='KB_DELIVERY_FAILED' if self._retryable(j,p,ack) else 'RECEIPT_FAILED'
             with self.fleet.transaction() as db:db.execute('UPDATE lifecycle24 SET error=? WHERE nonce=?',(reason,nonce))
             return
+        if changing:return self._capability_receipt(j,p)
         if knowledge:
             with self.fleet.transaction() as db:
                 if db.execute("""UPDATE placements20 SET kbrev=kbrev+1,kbpolicy=? WHERE tenant=? AND employee=? AND kbrev=? AND container=? AND stage='paused'

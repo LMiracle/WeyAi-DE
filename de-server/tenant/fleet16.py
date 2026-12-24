@@ -79,7 +79,7 @@ class Fleet:
             result = []
             for row in rows:
                 profile = json.loads(row['profile'])
-                result.append(dict(id=row['id'], **({'nodeId':profile['nodeId']} if profile.get('nodeId') else {}), owner=row['owner'], modelGrant=row['modelGrant'], status=row['status'],
+                result.append(dict(id=row['id'], **({'repository':[{k:r[k] for k in ('kind','name','version','sha256')} for r in profile['repository']],'repositoryTools':{r['name']:r.get('tools') or [r['tool']] for r in profile['repository'] if r['kind']=='plugin'}} if profile.get('repository') else {}), **({'nodeId':profile['nodeId']} if profile.get('nodeId') else {}), owner=row['owner'], modelGrant=row['modelGrant'], status=row['status'],
                                    skillRevision=profile.get('skillRevision',0),dshWorkspace=profile.get('dshWorkspace') is True,plugins=profile.get('plugins',[]),
                                    name=profile['name'], role=profile['role'], modelName=profile.get('modelName','qwen2.5:1.5b')))
             return result

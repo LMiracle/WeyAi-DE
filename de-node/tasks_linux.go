@@ -136,7 +136,7 @@ func decodePoll(b []byte, node string) (*task, error) {
 			return nil, errTask
 		}
 		fields = append(fields, "boot")
-	case "activate", "replaceKey", "kbPolicy":
+	case "activate", "replaceKey", "repoApply", "repoProbe", "kbPolicy":
 		if len(t.Boot) == 0 || t.Boot[0] != '{' {
 			return nil, errTask
 		}
@@ -307,7 +307,7 @@ func (n *nodeSession) poll(x *executor, ticks <-chan time.Time) error {
 			return errTask
 		}
 		switch t.Op {
-		case "activate", "pause", "resume", "state", "replaceKey", "kbPolicy", "resumeUpgrade", "upgradeCheck", "upgradeApply", "upgradeSnapshot", "snapshotVerify", "manualBackup", "restoreStage", "restoreAudit", "restoreMerge", "restoreSwitch", "restoreInspect", "migrationImage":
+		case "activate", "pause", "resume", "state", "replaceKey", "repoApply", "repoProbe", "kbPolicy", "resumeUpgrade", "upgradeCheck", "upgradeApply", "upgradeSnapshot", "snapshotVerify", "manualBackup", "restoreStage", "restoreAudit", "restoreMerge", "restoreSwitch", "restoreInspect", "migrationImage":
 		default:
 			return errTask
 		}

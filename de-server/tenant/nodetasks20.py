@@ -80,7 +80,7 @@ def _execution_node(db,tenant,node):
     if tenant==record['tenant']:
         check(db.execute('SELECT 1 FROM node_default42 d JOIN tenants t ON d.tenant=t.org WHERE d.node=? AND d.tenant=? AND d.enabled=1 AND t.enabled=1',(node,tenant)).fetchone(),'FORBIDDEN')
     else:
-        check(json.loads(record['report'] or '{}').get('version')=='2.0.0-rc.4.2' and db.execute(
+        check(json.loads(record['report'] or '{}').get('version') in ('2.0.0-rc.4.2','2.1.0-rc.1') and db.execute(
             'SELECT 1 FROM node_access42 g JOIN tenants t ON t.org=g.tenant AND t.enabled=1 WHERE g.node=? AND g.tenant=?',
             (node,tenant)).fetchone(),'FORBIDDEN')
     return _node(db,record['tenant'],node)
@@ -308,7 +308,7 @@ class Tasks:
         check(type(request_id) is str and 0 < len(request_id) <= 256 and request_id.isprintable()
               and request_id.strip() == request_id)
         check(type(image) is str and re.fullmatch('sha256:[0-9a-f]{64}', image))
-        check(op in ('activate', 'pause', 'resume', 'resumeUpgrade', 'state', 'freeze','replaceKey','kbPolicy','upgradeCheck','upgradeSnapshot','upgradeApply','snapshotVerify','manualBackup','restoreStage','restoreAudit','restoreMerge','restoreSwitch','restoreInspect') and type(boot) is dict and (op in ('activate','freeze','replaceKey','kbPolicy','upgradeCheck','upgradeSnapshot','upgradeApply','snapshotVerify','manualBackup','restoreStage','restoreAudit','restoreMerge','restoreSwitch','restoreInspect') or not boot))
+        check(op in ('activate', 'pause', 'resume', 'resumeUpgrade', 'state', 'freeze','replaceKey','repoApply','repoProbe','kbPolicy','upgradeCheck','upgradeSnapshot','upgradeApply','snapshotVerify','manualBackup','restoreStage','restoreAudit','restoreMerge','restoreSwitch','restoreInspect') and type(boot) is dict and (op in ('activate','freeze','replaceKey','repoApply','repoProbe','kbPolicy','upgradeCheck','upgradeSnapshot','upgradeApply','snapshotVerify','manualBackup','restoreStage','restoreAudit','restoreMerge','restoreSwitch','restoreInspect') or not boot))
         if op in ('upgradeCheck','upgradeSnapshot','manualBackup'):
             check(set(boot)=={'containerId','target'} and all(type(v) is str for v in boot.values()) and
                   re.fullmatch('[a-f0-9]{64}',boot['containerId']) and re.fullmatch('sha256:[a-f0-9]{64}',boot['target']) and (boot['target']==image)==(op=='manualBackup'))
@@ -357,6 +357,7 @@ class Tasks:
             else:
                 check(op == 'activate', 'NOT_FOUND')
                 db.execute('INSERT INTO node_assignments20 VALUES(?,?,?,?,?)', identity[:5])
+            if op=='repoProbe':check(json.loads(registration['report'] or '{}').get('repoProbe') is True,'NODE_UPGRADE_REQUIRED')
             if op=='manualBackup':check(json.loads(registration['report'] or '{}').get('manualBackup') is True,'NODE_UPGRADE_REQUIRED')
             if op in ('restoreStage','restoreAudit','restoreMerge','restoreSwitch'):
                 check(json.loads(registration['report'] or '{}').get(op) is True,'NODE_UPGRADE_REQUIRED')
@@ -405,7 +406,7 @@ class Tasks:
                     expected=hmac.digest(key,b'node-task-v1\0'+_json(last)+_json(dict(containerId=boot['containerId'],target=boot['target'])),'sha256')
                     check(hmac.compare_digest(expected,prior['fingerprint']),'STALE')
             tid = secrets.token_hex(16)
-            sealed = _crypt('seal', key, (tid, *identity), payload) if op in ('activate','freeze','replaceKey','kbPolicy','upgradeCheck','upgradeSnapshot','upgradeApply','snapshotVerify','manualBackup','restoreStage','restoreAudit','restoreMerge','restoreSwitch','restoreInspect') else None
+            sealed = _crypt('seal', key, (tid, *identity), payload) if op in ('activate','freeze','replaceKey','repoApply','repoProbe','kbPolicy','upgradeCheck','upgradeSnapshot','upgradeApply','snapshotVerify','manualBackup','restoreStage','restoreAudit','restoreMerge','restoreSwitch','restoreInspect') else None
             db.execute('''INSERT INTO nodetasks20(id,tenant,node,employee,assignment,image,op,request_id,fingerprint,sealed)
                           VALUES(?,?,?,?,?,?,?,?,?,?)''', (tid, *identity, fingerprint, sealed))
             if op=='snapshotVerify':db.execute('INSERT INTO snapshot_checks53 VALUES(?,?,NULL)',(tid,boot['snapshot']))
@@ -586,7 +587,7 @@ class Tasks:
         _execution_node(db,tenant,node)
         task = dict(taskId=row['id'], employeeId=row['employee'], assignmentId=row['assignment'],
                     imageId=row['image'], op=row['op'])
-        if row['op'] in ('grantProbe','activate','freeze','export','import','takeover','restore','isolate','replaceKey','kbPolicy','upgradeCheck','upgradeSnapshot','upgradeApply','snapshotVerify','manualBackup','restoreStage','restoreAudit','restoreMerge','restoreSwitch','restoreInspect'):
+        if row['op'] in ('grantProbe','activate','freeze','export','import','takeover','restore','isolate','replaceKey','repoApply','repoProbe','kbPolicy','upgradeCheck','upgradeSnapshot','upgradeApply','snapshotVerify','manualBackup','restoreStage','restoreAudit','restoreMerge','restoreSwitch','restoreInspect'):
             identity = (row['id'], tenant, node, row['employee'], row['assignment'], row['image'],
                         row['op'], row['request_id'])
             check(type(row['sealed']) is bytes, 'STORAGE_ERROR')
@@ -608,7 +609,9 @@ class Tasks:
         if row['status'] != 'pending':
             check(tuple(row)[:3] == (status, cid, code), 'RECEIPT_CONFLICT')
             return
-        if row['op'] in ('migrationImage','grantProbe'):
+        if row['op']=='repoProbe':
+            check((status in ('verified','ready') and not code and cid) or (status=='failed' and code),'STATE_MISMATCH')
+        elif row['op'] in ('migrationImage','grantProbe'):
             check(not cid and ((status=='ready' and not code) or (status=='failed' and code)),'STATE_MISMATCH')
         elif row['op']=='upgradeApply':
             identity=(body['taskId'],tenant,node,body['employeeId'],body['assignmentId'],row['image'],row['op'],row['request_id'])

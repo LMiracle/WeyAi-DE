@@ -197,7 +197,7 @@ class Provision:
         if provider=='openai' and os.getenv('DE_MODEL_DELIVERY')=='sealed' and slot['url']==self.fleet.slots[0] and not result.get('sealed'):raise ValueError('KEY_UNAVAILABLE')
         return result
 
-    def dispatch(self,actor,op,body,directory):
+    def dispatch(self,actor,op,body,directory,*,repository=None):
         if actor['role']!='admin':raise ValueError('FORBIDDEN')
         t=actor['tenant'];im=os.environ['DE_IM_URL'];fleet=self.fleet
         if op=='onboard':
@@ -235,6 +235,12 @@ class Provision:
             if not any(m['id']==owner and m['active'] for m in directory['members']):raise ValueError('NOT_FOUND')
             profile={k:text(v,48 if k in ('name','role') else 1000,k in ('name','role')).strip() for k,v in body.items() if k not in ('owner','limit','unitFen','budgetFen','inputRate','outputRate')}
             profile.update(rates,plugins=plugins,unitFen=unit,budgetFen=budget)
+            if repository:
+                if not node:raise ValueError('REPO_DYNAMIC_ONLY')
+                if model.startswith('openai/') and not workspace:
+                    raise ValueError('LOCAL_PLUGINS_ONLY')
+                if any(k.startswith('skill:') for k in plugins) and any(r['kind']=='skill' for r in repository):raise ValueError('REPO_CONFLICT')
+                profile['repository']=repository
             if node is not None:
                 if not all(type(v) is str and re.fullmatch('[0-9a-f]{32}',v) for v in (node,request_id)):
                     raise ValueError('INVALID_REQUEST')
@@ -245,6 +251,7 @@ class Provision:
                     if workspace:profile['dshWorkspace']=True
                 if not hasattr(self,'allocate_node'):raise ValueError('NODE_DISABLED')
                 profile.update(nodeId=node,requestId=request_id,imageId=self.allocate_node(t,node))
+                if repository and profile['imageId']!=os.getenv('DE_REPOSITORY_WORKER_IMAGE'):raise ValueError('REPO_WORKER')
                 with fleet.transaction() as db:
                     prev=db.execute('SELECT * FROM slots WHERE tenant=? AND url=?',(t,'node:'+node+':'+request_id)).fetchone()
                 if prev:
@@ -322,6 +329,7 @@ class Provision:
             if not wey and ((not node and url not in self.eligible(t,model)) or model not in self.models+self.remote_models(t)):raise ValueError('MODEL_DENIED')
             if not any(m['id']==owner and m['active'] for m in directory['members']):raise ValueError('NOT_FOUND')
             extras={}
+            if 'repository' in p:extras['repository']=p.pop('repository')
             if 'plugins' in p:extras['plugins']=p.pop('plugins')
             if wey:
                 extras['weyEndpoint']=p.pop('weyEndpoint')
@@ -333,7 +341,7 @@ class Provision:
                 extras['dshWorkspace']=p.pop('dshWorkspace')
                 p.pop('workspaceEndpoint',None)
             binding=post(im,'enroll',dict(tenant=t,employee=key,name=p['name'],role=p['role'],owner=owner,resident=True))
-            if not re.fullmatch('[a-f0-9]{64}',binding.get('renewalKey','')) or binding.get('workspace')!=t or {'plugins','sealedGrant','dshWorkspace','weyToken','weyEndpoint','apiKey','fingerprint'} & binding.keys():raise ValueError('BINDING')
+            if not re.fullmatch('[a-f0-9]{64}',binding.get('renewalKey','')) or binding.get('workspace')!=t or {'plugins','sealedGrant','dshWorkspace','weyToken','weyEndpoint','apiKey','fingerprint','repository'} & binding.keys():raise ValueError('BINDING')
             route=self.route(t);route['employees'].append(dict(id=key,name=p['name'],role=p['role']))
             route['contact']=route['contact'] or key
             boot=dict(binding,**extras,tenant=t,employee=key,owner=owner,profile=p,modelName=model,unitFen=unit,budgetFen=budget,expires=None,**route)

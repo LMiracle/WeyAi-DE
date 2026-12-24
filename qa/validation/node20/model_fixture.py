@@ -73,6 +73,27 @@ class Fixture(BaseHTTPRequestHandler):
                     elif [c['function']['name'] for c in calls]==['read','write']:
                         message=dict(role='assistant',content='result.txt')
                     else:message=dict(role='assistant',content='QA_TOOL_SEQUENCE_FAILED')
+            # A recalled probe may also occur in a later MemOS notice. Use the explicit DM marker only.
+            turns=[(i,match[1]) for i,m in enumerate(body['messages']) if m.get('role')=='user' and 'memos_context' not in str(m)
+                   if (match:=re.search(r'私聊消息：REPO-PROBE (first|again|reduced)\b',str(m)))]
+            if body.get('stream') and turns:
+                available={t['function']['name'] for t in body.get('tools',[])}
+                rows=body['messages'];start,phase=turns[-1]
+                calls=[c for m in rows[start:] for c in m.get('tool_calls') or []]
+                output=[str(m['content']) for m in rows[start:] if m['role']=='tool']
+                print('REPO tools',sorted(available),'calls',len(calls),'skill read',any('REPO-SKILL-LOADED' in x for x in output),flush=True)
+                print('REPO phase',phase,'editor result',output[2][:125] if len(output)>2 else '-',flush=True)
+                def invoke(name,args):return dict(role='assistant',tool_calls=[dict(index=0,id='repo'+phase+str(start)+name+str(len(calls)),type='function',function=dict(name=name,arguments=json.dumps(args)))])
+                if not {'skill','str_replace_editor','present'}<=available:message=dict(role='assistant',content='REPO-TOOLS-MISSING')
+                elif not calls:message=invoke('skill',dict(name='weekly-report'));finish='tool_calls'
+                elif len(calls)==1 and any('REPO-SKILL-LOADED' in x for x in output):
+                    message=invoke('skill',dict(name='daily-review'));finish='tool_calls'
+                elif len(calls)==2 and any('DAILY-LOADED' in x for x in output):
+                    message=invoke('str_replace_editor',dict(command='create',path='/data/employee/files/repo-'+phase+'.txt',file_text='REPO-SKILL-LOADED'));finish='tool_calls'
+                elif len(calls)==3:
+                    message=invoke('present',dict(files=[dict(path='repo-'+phase+'.txt')]));finish='tool_calls'
+                elif len(calls)==4:message=dict(role='assistant',content='REPO-EDITOR-FAILED' if 'Error:' in output[2] else 'REPO-VERIFIED')
+                else:message=dict(role='assistant',content='REPO-SKILL-FAIL')
             if body.get('stream'):
                 head=dict(id='chatcmpl-node20',model=model,object='chat.completion.chunk',created=1)
                 packets=[dict(head,choices=[dict(index=0,delta=message,finish_reason=None)]),

@@ -183,6 +183,14 @@ func (x *executor) execute(ctx context.Context, id identity, t task) (r receipt)
 			}
 			status, busy := x.command(ctx, addr, cmd)
 			if !busy {
+				if status == "repo-drift" {
+					r.Code = "REPO_DRIFT"
+					return
+				}
+				if status == "repo-rollback" {
+					r.Code = "REPO_ROLLED_BACK"
+					return
+				}
 				if status == "" {
 					r.Code = "WORKER_FAILED"
 					return
@@ -204,13 +212,17 @@ func (x *executor) execute(ctx context.Context, id identity, t task) (r receipt)
 func (x *executor) command(ctx context.Context, addr string, t task) (string, bool) {
 	body := []byte(`{}`)
 	switch t.Op {
-	case "activate", "takeover", "replaceKey", "kbPolicy":
+	case "activate", "takeover", "repoApply", "replaceKey", "kbPolicy":
 		body = t.Boot
-	case "pause", "resume", "state", "restore":
+	case "pause", "resume", "state", "restore", "repoProbe":
 	default:
 		return "", false
 	}
-	req, e := http.NewRequestWithContext(ctx, "POST", "http://"+net.JoinHostPort(addr, "8080")+"/"+t.Op, bytes.NewReader(body))
+	route := t.Op
+	if route == "repoProbe" {
+		route = "state"
+	}
+	req, e := http.NewRequestWithContext(ctx, "POST", "http://"+net.JoinHostPort(addr, "8080")+"/"+route, bytes.NewReader(body))
 	if e != nil {
 		return "", false
 	}
@@ -222,9 +234,12 @@ func (x *executor) command(ctx context.Context, addr string, t task) (string, bo
 	}
 	defer resp.Body.Close()
 	var reply struct {
-		OK                      bool
-		Status, Employee, Error string
-		KeyRevision, KBRevision int
+		OK                                    bool
+		RepoRolledBack                        bool
+		PluginStatus                          string
+		Status, Employee, Error               string
+		KeyRevision, KBRevision, RepoRevision int
+		RepositoryHashes                      []string
 	}
 	b, ok := bounded(resp.Body, 131072)
 	if !ok || json.Unmarshal(b, &reply) != nil {
@@ -236,7 +251,62 @@ func (x *executor) command(ctx context.Context, addr string, t task) (string, bo
 	if resp.StatusCode != 200 || !reply.OK {
 		return "", false
 	}
-	if t.Op == "replaceKey" || t.Op == "kbPolicy" {
+	if t.Op == "repoProbe" {
+		var expected struct {
+			Revision    int
+			Hashes      []string
+			ContainerID string
+		}
+		if json.Unmarshal(t.Boot, &expected) != nil || len(expected.Hashes) == 0 || reply.Employee != t.Employee || (reply.Status != "running" && reply.Status != "paused") {
+			return "", false
+		}
+		if reply.RepoRevision != expected.Revision || len(expected.Hashes) != len(reply.RepositoryHashes) {
+			return "repo-drift", false
+		}
+		for i, digest := range expected.Hashes {
+			if len(digest) != 64 || digest != reply.RepositoryHashes[i] {
+				return "repo-drift", false
+			}
+		}
+		switch reply.PluginStatus {
+		case "active":
+			return "ready", false
+		case "pending":
+			return "verified", false
+		}
+		return "", false
+	}
+	if t.Op == "repoApply" && reply.RepoRolledBack {
+		var before struct {
+			Revision       int
+			Employee       string
+			PreviousHashes []string
+		}
+		if json.Unmarshal(t.Boot, &before) != nil || before.Employee != t.Employee || reply.Employee != t.Employee || reply.Status != "paused" || reply.RepoRevision != before.Revision || before.PreviousHashes == nil || len(before.PreviousHashes) != len(reply.RepositoryHashes) {
+			return "", false
+		}
+		for i, hash := range before.PreviousHashes {
+			if len(hash) != 64 || reply.RepositoryHashes[i] != hash {
+				return "", false
+			}
+		}
+		return "repo-rollback", false
+	}
+	if t.Op == "activate" || t.Op == "repoApply" {
+		var expected struct{ Repository []struct{ SHA256 string } }
+		if json.Unmarshal(t.Boot, &expected) != nil || len(expected.Repository) != len(reply.RepositoryHashes) {
+			return "", false
+		}
+		for i, item := range expected.Repository {
+			if len(item.SHA256) != 64 || item.SHA256 != reply.RepositoryHashes[i] {
+				return "", false
+			}
+		}
+	}
+	if t.Op == "replaceKey" || t.Op == "kbPolicy" || t.Op == "repoApply" {
+		if t.Op == "repoApply" {
+			reply.KeyRevision = reply.RepoRevision
+		}
 		if t.Op == "kbPolicy" {
 			reply.KeyRevision = reply.KBRevision
 		}
