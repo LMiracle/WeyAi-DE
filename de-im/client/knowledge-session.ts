@@ -3,7 +3,8 @@ import {getServerOrigin} from '@/api/client'
 
 export async function scopedFetch(route:string,init:RequestInit={}){
   const {token,activeCompanyId,contextEpoch}=useAuth.getState()
-  if(!token||!activeCompanyId||!/^\/weyai\/knowledge\/(state|op|upload|download)(\?|$)/.test(route))throw Error('KB_SCOPE')
+  const employees=route==='/weyai/knowledge/employees'&&typeof window.deIM?.knowledge==='function'
+  if(!token||!activeCompanyId||!employees&&!/^\/weyai\/knowledge\/(state|op|upload|download)(\?|$)/.test(route))throw Error('KB_SCOPE')
   const headers=new Headers(init.headers)
   headers.set('Authorization','Bearer '+token)
   headers.set('X-Company-Id',activeCompanyId)

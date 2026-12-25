@@ -1,5 +1,6 @@
 // Bundled into the Cumora main process, never into the renderer.
 import {createServer} from 'node:http'
+import {employees} from './employee-host.mjs'
 import {createHash,randomUUID} from 'node:crypto'
 import {createClientApi} from '@weyai/account'
 import {LoginFlow,buildAuthorizeUrl} from 'wey:account/src/loginFlow.ts'
@@ -90,6 +91,10 @@ export function createSeat({subject,check,open,send=globalThis.fetch,deviceId}){
   }
   if(route==='/weyai/knowledge/state')return service.view()
   if(!account)return fail('session')
+  if(route==='/weyai/knowledge/employees'){
+   const owner=account
+   return employees(input,service,owner.knowledge(),async()=>await valid()&&account===owner,controller.signal)
+  }
   if(route==='/weyai/knowledge/op')return service.handle(input)
   const u=new URL(route,'https://local.invalid'),q=u.searchParams,id=q.get('library')
   if(u.pathname==='/weyai/knowledge/upload'&&bytes instanceof Uint8Array&&bytes.length<=limit){

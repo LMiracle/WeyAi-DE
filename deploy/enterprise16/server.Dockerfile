@@ -1,7 +1,7 @@
 FROM weyai-de-lab-r1-im:local AS node
 FROM weyai-de-lab-r1-release-server:local
 COPY --from=node /usr/bin/node /usr/bin/node
-COPY grant16.mjs signed_skill16.py skill16.mjs /enterprise/
+COPY grant16.mjs signed_skill16.py skill16.mjs kb_directory.py /enterprise/
 USER root
 WORKDIR /enterprise
 COPY repository21.py servers44.py servers44.html login16.py store.py org16.py bridge16.py fleet16.py provider16.py provision16.py console16.py nodes20.py nodetasks20.py governance24.py retention53.py schedule53.py batch52.py upgrade20.py placement20.py migration23.py preflight20.py nodeinstall20.py profile20.py member16.py member_native.py im_sso17.py admin16.html ./

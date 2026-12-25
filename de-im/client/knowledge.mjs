@@ -10,7 +10,14 @@ export async function knowledge(root){
    b.onResolve({filter:/^\./},a=>({namespace:'kb',path:path.posix.join(path.posix.dirname(a.importer),a.path)}))
    b.onLoad({filter:/.*/,namespace:'kb'},a=>{
      if(!/^(client\/\w+\.tsx?|types\.ts)$/.test(a.path))throw Error(a.path)
+     if(a.path==='client/EmployeeGrants.tsx')return {contents:fs.readFileSync(new URL('./EmployeeGrants.tsx',import.meta.url),'utf8'),loader:'tsx'}
      let contents=source('knowledge/src/'+a.path)
+     if(a.path==='client/dialogs.tsx'){
+       const anchor='<p style={{ margin: 0 }}>{fill(t.owner,'
+       if(contents.split(anchor).length!==2)throw Error('MembersDialog drift')
+       contents=`import {EmployeeGrants} from './EmployeeGrants.tsx'\n`+contents.replace(anchor,
+         `{canManage && typeof window.deIM?.knowledge === 'function' && <EmployeeGrants key={id} id={id} />}\n          `+anchor)
+     }
      if(a.path==='client/api.ts')contents=contents.replaceAll('await fetch(','await scopedFetch(')
      if(a.path==='client/Documents.tsx')contents=contents.replace('const eligible = canReferenceDocument(row)','const eligible = false')
      return {contents,loader:a.path.endsWith('tsx')?'tsx':'ts'}

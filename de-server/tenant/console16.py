@@ -1,5 +1,7 @@
 """DE-Server enterprise directory API. No message proxy or chat permission."""
+import hmac
 import json
+import kb_directory
 import os
 import re
 import threading
@@ -23,6 +25,7 @@ def send_snapshot(payload):
 
 def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False):
     from login16 import Login
+    kb_token = kb_directory.service_token(bootstrap)
     login=Login(data) if password_login else None
     org = Org(data/'org.sqlite', bootstrap, fleet_path=data/'fleet.sqlite')
     bridge = DirectoryBridge(org)
@@ -509,15 +512,21 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
             self.reply(404, dict(error='NOT_FOUND'))
 
         def do_POST(self):
+            kb = self.path == '/internal/kb/digital-employees'
+            if kb and not kb_token:
+                return self.reply(404, dict(error='NOT_FOUND'))
             node=self.path in ('/node/register','/node/recover','/node/report','/node/poll','/node/receipt','/node/chunk','/node/image')
             if (node or self.path.startswith('/api/server') or self.path.startswith('/api/nodeInstall') or self.path in ('/api/retentionSave','/api/retentionPreview','/api/restoreInspect','/api/restoreSwitch','/api/restoreMerge','/api/restoreAudit','/api/restoreStage','/api/restoreProtect','/api/backupSchedule','/api/manualBackup','/api/snapshotVerify','/api/batchRetry','/api/batchUpgrade','/api/batchControl','/api/verifySource','/api/autoUpgrade','/api/nodeAccess','/api/applyUpgrade','/api/snapshotUpgrade','/api/checkUpgrade','/api/repositoryProbe','/api/repositoryApply','/api/retryKnowledge','/api/kbPolicy','/api/replaceKey','/api/archiveEmployee','/api/migrationPreflight','/api/nodeMigrate','/api/nodeAbortMigration','/api/nodeInvite','/api/nodeRevoke','/api/nodeList','/api/nodeProbe','/api/clientProfile')) and not isinstance(self.connection,ssl.SSLSocket):
                 return self.reply(403,dict(error='NODE_TLS_REQUIRED'))
-            if not node and not re.fullmatch('/api/[A-Za-z]+', self.path):
+            if not kb and not node and not re.fullmatch('/api/[A-Za-z]+', self.path):
                 return self.reply(404, dict(error='NOT_FOUND'))
             auth = self.headers.get('Authorization','')
             if node or (self.path=='/api/login' and login):
                 auth=''
             elif not auth.startswith('Bearer ') or len(self.headers.get_all('Authorization',[])) != 1:
+                return self.reply(403, dict(error='FORBIDDEN'))
+            if kb and (not isinstance(self.connection, ssl.SSLSocket) or not auth.isascii()
+                       or not hmac.compare_digest(auth[7:], kb_token)):
                 return self.reply(403, dict(error='FORBIDDEN'))
             try:
                 size = int(self.headers.get('Content-Length','0'))
@@ -528,6 +537,10 @@ def serve(address, data, bootstrap, send=send_snapshot, *, password_login=False)
                 body=json.loads(raw, object_pairs_hook=unique_object)
                 if not isinstance(body, dict):
                     raise ValueError('INVALID_REQUEST')
+                if kb:
+                    with lock:
+                        result = kb_directory.lookup(org, body)
+                    return self.reply(200, result)
                 if node:
                     signatures=self.headers.get_all('X-Node-Signature',[])
                     if len(signatures)>1:raise ValueError('INVALID_REQUEST')

@@ -27,7 +27,7 @@ def crypto(op, **args):
     try:
         proc = subprocess.run([*COMMAND, op], input=json.dumps(args).encode(), stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, timeout=6, check=True)
-        if op == 'verify':
+        if op in ('verify', 'verify-kb'):
             if proc.stdout != b'ok':raise ValueError()
             return
         result = json.loads(proc.stdout)

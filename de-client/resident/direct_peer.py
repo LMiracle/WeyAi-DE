@@ -115,13 +115,13 @@ class Direct:
                 pairs=[];previous_root=None;by_id={m['id']:m for m in rows[:i] if m['author_id']==self.owner}
                 for prev in rows[:i]:
                     user=by_id.get(prev.get('quoted_message_id'))
-                    if user and re.match(r'^\s*(?:查知识库|知识库检索)[:：\s]',user.get('body') or ''):continue
+                    if user and re.match(r'^\s*(?:知识库操作|(?:查知识库|知识库检索)[:：\s])',user.get('body') or ''):continue
                     if user and prev['author_id']==self.worker and prev.get('body') and not prev.get('attachments'):
                         if pairs and previous_root==user['id']:pairs[-1]['content']+='\n'+prev['body']
                         else:pairs.extend([dict(role='user',content=user['body'] or '[附件]'),dict(role='assistant',content=prev['body'])])
                         previous_root=user['id']
                 messages=[dict(role='system',content='负责人私聊'),*pairs[-4:],dict(role='user',content=r['body'] or '[附件]')]
-                job=dict(origin=mid,id=mid,messages=messages,quote=r.get('quoted_message_id'))
+                job=dict(origin=mid,id=mid,messages=messages,quote=r.get('quoted_message_id'),burst=len(group)>1)
                 try:
                     if r.get('attachment') or r.get('attachments') or r['body']=='[附件]':job['files']=self.files('incoming',mid)
                     answer=h.respond(job)['text'].strip();h.last_error=None

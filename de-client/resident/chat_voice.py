@@ -44,7 +44,7 @@ def burst(rows,owner):
         body=(row.get('body') or '').strip()
         if (row.get('author_id')!=owner or row.get('kind')!='text' or not body or len(body)>160
             or row.get('attachment') or row.get('attachments') or row.get('quoted_message_id')
-            or body.startswith(('[附件]','查知识库','知识库检索','在线：','/','@')) or deliverable(body)
+            or body.startswith(('[附件]','查知识库','知识库检索','知识库操作','在线：','/','@')) or deliverable(body)
             or re.search(r'删除|清空|转账|付款|发送给|执行命令|覆盖|撤销|取消|停止',body)):break
         try:stamp=datetime.fromisoformat(row['created_at'].replace('Z','+00:00')).timestamp()
         except (KeyError,ValueError,AttributeError):break

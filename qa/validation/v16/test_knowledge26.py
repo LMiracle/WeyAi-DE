@@ -16,6 +16,9 @@ class Endpoint(BaseHTTPRequestHandler):
         if self.path=='/agent/v1/me':
             f.checks+=1
             obj=dict(org=dict(org_id=f.org,status='active',engine_status='ready'),user=dict(user_id=f.uid))
+        elif self.path=='/agent/v1/digital-employees/e1/search':
+            if f.deny:return self.send_error(403)
+            obj=dict(library_ids=['kb1'],libraries_searched=1,results=[dict(library_id=f.lib,document_id='doc1',document_name='操作手册',content='复位请按蓝色按钮',score=1,matched_on='content')])
         elif self.path=='/agent/v1/search':
             if f.deny:return self.send_error(403)
             if f.redirect:
@@ -38,6 +41,12 @@ class Tests(unittest.TestCase):
         self.opts=dict(origin='https://127.0.0.1:'+str(f.server_port),context=ssl.create_default_context(cafile=str(cert)))
     def write(self):self.policy.write_text(json.dumps(self.cfg))
     def ask(self):return lookup(self.policy,'t','e',self.model,'如何复位？',**self.opts)
+    def test_digital_grant_live(self):
+        def ask():return lookup(None,'t','e1',self.model,'如何复位？',**self.opts)
+        self.assertIn('蓝色按钮',ask())
+        self.assertEqual(self.f.calls,[('/agent/v1/digital-employees/e1/search',{'query':'如何复位？'})])
+        self.f.lib='foreign';self.assertNotIn('蓝色按钮',ask())
+        self.f.deny=True;self.assertIn('无权',ask());self.assertEqual(len(self.f.calls),3)
     def test_search_and_revoke(self):
         result=self.ask();self.assertIn('操作手册',result);self.assertIn('蓝色按钮',result)
         self.assertEqual(self.f.calls[1],('/agent/v1/search',dict(query='如何复位？',library_ids=['kb1'],top_k=3)))

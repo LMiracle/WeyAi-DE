@@ -418,13 +418,22 @@ class TextHost(TurnHost):
         self._check(epoch)
         require(load(self.folder,self.pin)==self.profile, 'PROFILE_DRIFT')
         question=job['messages'][-1]['content'].strip()
+        if question.startswith('知识库操作'):
+            from knowledge26 import action
+            _,employee,model=self.kb_binding
+            if job.get('files') or job.get('quote') or job.get('burst') or self.kb_policy() not in (False,None) or (Path('/run/de-knowledge')/(employee+'.json')).exists():
+                return {'text':'仅支持独立发送的知识库操作指令，旧版授权不支持写入。'}
+            result=action(employee,model,job['messages'][-1]['content'].lstrip())
+            self._check(epoch)
+            return {'text':result}
         match=re.fullmatch(r'(?:查知识库|知识库检索)[:：\s]+(.*)',question,re.S)
         if match:
             from knowledge26 import lookup
             tenant,employee,model=self.kb_binding
             managed=self.kb_policy()
-            if managed is None:return {'text':'未配置企业知识库授权。'}
+            # IM grants are resolved on each owner DM. A missing legacy file is not an organization grant.
             source=managed if managed is not False else Path('/run/de-knowledge')/(employee+'.json')
+            if isinstance(source,Path) and not source.exists() and not source.is_symlink():source=None
             result=lookup(source,tenant,employee,model,match[1].strip())
             self._check(epoch)
             return {'text':result}
